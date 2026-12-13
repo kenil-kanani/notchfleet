@@ -6,10 +6,14 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController {
     private let preferences: Preferences
+    private let connections: ConnectionManager
+    private let connect: @MainActor () -> Void
     private var window: NSWindow?
 
-    init(preferences: Preferences) {
+    init(preferences: Preferences, connections: ConnectionManager, connect: @escaping @MainActor () -> Void) {
         self.preferences = preferences
+        self.connections = connections
+        self.connect = connect
     }
 
     func show() {
@@ -20,7 +24,9 @@ final class SettingsWindowController {
     }
 
     private func makeWindow() -> NSWindow {
-        let host = NSHostingController(rootView: SettingsView(preferences: preferences))
+        let host = NSHostingController(
+            rootView: SettingsView(preferences: preferences, connections: connections, connect: connect)
+        )
         host.sizingOptions = .preferredContentSize
         let window = NSWindow(contentViewController: host)
         window.title = "NotchFleet Settings"
@@ -33,9 +39,13 @@ final class SettingsWindowController {
 
 struct SettingsView: View {
     @Bindable var preferences: Preferences
+    let connections: ConnectionManager
+    let connect: @MainActor () -> Void
 
     var body: some View {
         Form {
+            T3CodeSection(connections: connections, connect: connect)
+
             Section("Peek") {
                 Picker(selection: $preferences.peekVisibility) {
                     ForEach(PeekVisibility.allCases, id: \.self) { visibility in
@@ -64,6 +74,74 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The sign-in to T3 Code: which machine, how it's doing, and ways to sign in or out.
+private struct T3CodeSection: View {
+    let connections: ConnectionManager
+    let connect: @MainActor () -> Void
+    @State private var isConfirmingSignOut = false
+
+    var body: some View {
+        Section("T3 Code") {
+            if let credential = connections.credential {
+                LabeledContent {
+                    status
+                } label: {
+                    Text(credential.machineName)
+                    Text(details(of: credential))
+                }
+                LabeledContent("Access", value: credential.access.title)
+                LabeledContent(
+                    credential.isExpired(at: .now) ? "Sign-in ended" : "Sign-in ends",
+                    value: credential.expiresAt.formatted(date: .abbreviated, time: .omitted)
+                )
+                HStack {
+                    Spacer()
+                    Button("Sign Out…") { isConfirmingSignOut = true }
+                    Button("Sign In Again…", action: connect)
+                }
+            } else {
+                LabeledContent {
+                    Button("Connect…", action: connect)
+                } label: {
+                    Text("Not connected")
+                    Text("Sign in to T3 Code so Peek can tell you when agents need you")
+                }
+            }
+        }
+        .confirmationDialog(
+            "Sign out of T3 Code on \(connections.credential?.machineName ?? "this machine")?",
+            isPresented: $isConfirmingSignOut
+        ) {
+            Button("Sign Out", role: .destructive) {
+                Task { await connections.signOut() }
+            }
+        } message: {
+            Text("Peek stops showing what your agents are doing until you sign in again.")
+        }
+    }
+
+    private func details(of credential: T3Credential) -> String {
+        let version = credential.machine.map { "T3 Code \($0.serverVersion)" } ?? "T3 Code"
+        return "\(version) · \(credential.address.displayName)"
+    }
+
+    private var status: some View {
+        let (text, color): (String, Color) =
+            switch connections.status {
+            case .connected: ("Connected", .green)
+            case .signInEnding: ("Sign-in ends soon", .orange)
+            case .limited: ("Limited", .orange)
+            case .signedOut: ("Signed out", .red)
+            case .offline: ("Can't reach it", .secondary)
+            case .t3CodeNotRunning: ("T3 Code isn't running", .secondary)
+            }
+        return HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).foregroundStyle(.secondary)
+        }
     }
 }
 

@@ -8,8 +8,8 @@ import Observation
 final class AppModel {
     let preferences: Preferences
 
-    /// What's going on across your agents. Filled in once the T3 Code connection lands.
-    var fleet = FleetState()
+    /// What's going on across your agents. Starts signed out until the saved sign-in is checked.
+    var fleet = FleetState(connection: .signedOut)
     /// A status to show instead of the real one, picked from the Preview Peek menu or
     /// passed with `--preview`.
     var previewStatus: PeekStatus?
@@ -44,6 +44,7 @@ final class Preferences {
     private enum Key {
         static let peekVisibility = "peekVisibility"
         static let peekAnimates = "peekAnimates"
+        static let hasSeenWelcome = "hasSeenWelcome"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -56,11 +57,17 @@ final class Preferences {
         didSet { defaults.set(peekAnimates, forKey: Key.peekAnimates) }
     }
 
+    /// Whether someone got past the welcome page, so connecting again skips it.
+    var hasSeenWelcome: Bool {
+        didSet { defaults.set(hasSeenWelcome, forKey: Key.hasSeenWelcome) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         peekVisibility =
             defaults.string(forKey: Key.peekVisibility).flatMap(PeekVisibility.init(rawValue:)) ?? .whileWorking
         peekAnimates = defaults.object(forKey: Key.peekAnimates) as? Bool ?? true
+        hasSeenWelcome = defaults.bool(forKey: Key.hasSeenWelcome)
     }
 }
 

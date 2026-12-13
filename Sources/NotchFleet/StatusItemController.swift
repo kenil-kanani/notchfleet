@@ -7,18 +7,26 @@ final class StatusItemController: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let model: AppModel
     private let openSettings: @MainActor () -> Void
+    private let connect: @MainActor () -> Void
     private let summaryItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let connectItem = NSMenuItem(title: "Connect to T3 Code…", action: nil, keyEquivalent: "")
     private var previewItems: [NSMenuItem] = []
 
-    init(model: AppModel, openSettings: @escaping @MainActor () -> Void) {
+    init(
+        model: AppModel,
+        openSettings: @escaping @MainActor () -> Void,
+        connect: @escaping @MainActor () -> Void
+    ) {
         self.model = model
         self.openSettings = openSettings
+        self.connect = connect
         super.init()
 
         item.menu = makeMenu()
         trackChanges { [weak self] in
             guard let self else { return }
             render(status: model.menuBarStatus, preview: model.previewStatus)
+            connectItem.isHidden = model.fleet.connection != .signedOut
         }
     }
 
@@ -37,6 +45,9 @@ final class StatusItemController: NSObject {
         let menu = NSMenu()
         summaryItem.isEnabled = false
         menu.addItem(summaryItem)
+        connectItem.action = #selector(connectToT3Code)
+        connectItem.target = self
+        menu.addItem(connectItem)
         menu.addItem(.separator())
 
         // Until the T3 Code connection lands, this is the way to see each of Peek's looks.
@@ -77,6 +88,10 @@ final class StatusItemController: NSObject {
 
     @objc private func stopPreview() {
         model.previewStatus = nil
+    }
+
+    @objc private func connectToT3Code() {
+        connect()
     }
 
     @objc private func showSettings() {
