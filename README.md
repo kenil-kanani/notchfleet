@@ -62,6 +62,8 @@ To see each of Peek's looks without waiting for an agent, choose a status from
 open dist/NotchFleet.app --args --preview question
 ```
 
+A launch with `--preview` doesn't connect to T3 Code, so it never asks for Keychain access.
+
 ### Tasks
 
 Run `make help` to see every task, including `make test` and `make lint`. To also run the
