@@ -9,11 +9,12 @@ public protocol HTTPTransport: Sendable {
 public struct URLSessionTransport: HTTPTransport {
     public static let shared = URLSessionTransport()
 
-    private let session: URLSession
+    let session: URLSession
 
-    public init(timeout: TimeInterval = 15) {
+    public init(timeout: TimeInterval = 15, connectionsPerHost: Int = 6) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
+        configuration.httpMaximumConnectionsPerHost = connectionsPerHost
         configuration.waitsForConnectivity = false
         configuration.httpCookieAcceptPolicy = .never
         configuration.urlCache = nil

@@ -40,8 +40,23 @@ NotchFleet signs in through T3 Code's own approval page, the same way any MCP ap
 The sign-in lasts 30 days and is kept in your Keychain. You can sign out or sign in again
 from NotchFleet's Settings.
 
-NotchFleet doesn't show live agent activity yet. To see each of Peek's looks, choose a
-status from **Preview Peek** in its menu bar menu, or launch it with one:
+### What Peek shows
+
+Once connected, Peek follows your agents live:
+
+- **Working**: open eyes that look around while any main thread runs.
+- **Question**: wide lavender eyes when an agent asks you something.
+- **Approval**: round amber eyes when an agent waits on an approval, a secret or another
+  step in T3 Code.
+- **Guest request**: a glance to the side when a guest on a shared thread asks for something.
+- **Done**: happy eyes for a few seconds when a run finishes.
+- **Failed**: a wince that stays until you open NotchFleet's menu.
+
+Subagents are left out. NotchFleet hears about changes through T3 Code's MCP events as
+they happen, and reads the thread list every few seconds to stay in step.
+
+To see each of Peek's looks without waiting for an agent, choose a status from
+**Preview Peek** in the menu bar menu, or launch NotchFleet with one:
 
 ```sh
 open dist/NotchFleet.app --args --preview question
@@ -61,7 +76,8 @@ T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
 | Path | What's there |
 | --- | --- |
 | `Sources/NotchFleetKit` | Logic with no UI: Peek's looks, notch geometry and what needs you |
-| `Sources/NotchFleetKit/Connection` | Signing in to T3 Code and talking to its MCP server |
+| `Sources/NotchFleetKit/Connection` | Signing in to T3 Code and talking to its MCP server, events included |
+| `Sources/NotchFleetKit/Fleet` | Threads and events, and what they mean for Peek |
 | `Sources/NotchFleet` | The menu bar app: status item, Peek beside the notch and Settings |
 | `Sources/NotchFleet/Onboarding` | The window that connects NotchFleet to T3 Code |
 | `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |

@@ -166,7 +166,7 @@ public actor MCPClient {
         }
     }
 
-    private static let appVersion =
+    static let appVersion =
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
 }
 
