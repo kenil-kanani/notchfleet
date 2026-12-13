@@ -3,7 +3,7 @@ import NotchFleetKit
 import Observation
 
 /// Owns the sign-in to T3 Code: loads it from the Keychain, checks it every half minute,
-/// and tells Peek whether NotchFleet is connected.
+/// tells Peek whether NotchFleet is connected, and follows the agents while it is.
 @MainActor
 @Observable
 final class ConnectionManager {
@@ -14,14 +14,20 @@ final class ConnectionManager {
     private(set) var lastCheck: ConnectionCheck?
 
     @ObservationIgnored private let model: AppModel
+    @ObservationIgnored private let fleet: FleetMonitor
     @ObservationIgnored private var client: MCPClient?
-    @ObservationIgnored private var monitor: Task<Void, Never>?
+    @ObservationIgnored private var checker: Task<Void, Never>?
+    @ObservationIgnored private var isChecking = false
 
     init(model: AppModel) {
         self.model = model
+        fleet = FleetMonitor(model: model)
         credential = CredentialStore.loadAll().first
         publish()
-        monitor = Task { [weak self] in
+        fleet.onTrouble = { [weak self] in
+            Task { await self?.check() }
+        }
+        checker = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.check()
                 try? await Task.sleep(for: Self.checkInterval)
@@ -64,6 +70,10 @@ final class ConnectionManager {
     /// Checks that the machine answers and still accepts the sign-in.
     func check() async {
         guard var credential else { return publish() }
+        // The event streams may all report trouble at once. One check answers them all.
+        guard !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
         let client = self.client ?? MCPClient(endpoint: credential.address.mcpURL, token: credential.accessToken)
         self.client = client
         do {
@@ -91,6 +101,13 @@ final class ConnectionManager {
     }
 
     private func publish() {
-        model.fleet.connection = .resolve(credential: credential, lastCheck: lastCheck, now: .now)
+        let connection = FleetState.Connection.resolve(credential: credential, lastCheck: lastCheck, now: .now)
+        model.fleet.connection = connection
+        // Follow the agents while signed in. While T3 Code is away, the streams keep retrying.
+        if let credential, connection != .signedOut {
+            fleet.start(credential)
+        } else {
+            fleet.stop()
+        }
     }
 }

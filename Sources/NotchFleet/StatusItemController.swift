@@ -3,7 +3,7 @@ import NotchFleetKit
 
 /// The menu bar icon: Peek's eyes in the shape of the current status, plus the app menu.
 @MainActor
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let model: AppModel
     private let openSettings: @MainActor () -> Void
@@ -41,8 +41,14 @@ final class StatusItemController: NSObject {
         }
     }
 
+    /// Opening the menu counts as looking, so a failure no longer needs to show.
+    func menuWillOpen(_ menu: NSMenu) {
+        if model.fleet.unseenResult == .failed { model.fleet.unseenResult = nil }
+    }
+
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
+        menu.delegate = self
         summaryItem.isEnabled = false
         menu.addItem(summaryItem)
         connectItem.action = #selector(connectToT3Code)
@@ -50,7 +56,7 @@ final class StatusItemController: NSObject {
         menu.addItem(connectItem)
         menu.addItem(.separator())
 
-        // Until the T3 Code connection lands, this is the way to see each of Peek's looks.
+        // Shows each of Peek's looks without waiting for agents to do something.
         let previewMenu = NSMenu()
         for status in PeekStatus.allCases {
             let menuItem = NSMenuItem(title: status.title, action: #selector(preview(_:)), keyEquivalent: "")

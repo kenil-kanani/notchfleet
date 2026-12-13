@@ -1,0 +1,218 @@
+import AppKit
+import NotchFleetKit
+import OSLog
+
+/// Follows one machine's agents live: a push stream for each kind of thread event, plus the
+/// thread list every few seconds, which also catches waits that send no events.
+@MainActor
+final class FleetMonitor {
+    /// How often the thread list is read while agents work or wait, and while all is quiet.
+    private static let busyRefresh: Duration = .seconds(5)
+    private static let quietRefresh: Duration = .seconds(15)
+    /// How long Peek looks happy after a run finishes.
+    private static let finishedLook: Duration = .seconds(4)
+
+    private let model: AppModel
+    private let log = Logger(subsystem: "app.notchfleet.NotchFleet", category: "fleet")
+    private var tracker = FleetTracker()
+    private var credential: T3Credential?
+    private var client: MCPClient?
+    private var streams: [Task<Void, Never>] = []
+    private var refresher: Task<Void, Never>?
+    private var finishedTimer: Task<Void, Never>?
+    /// Waiting threads already asked about pending questions, so they aren't asked every time.
+    private var askedAboutQuestions: Set<String> = []
+    private var wakeObserver: (any NSObjectProtocol)?
+
+    /// Called when T3 Code stops answering or refuses the sign-in, so the connection is checked.
+    var onTrouble: () -> Void = {}
+
+    init(model: AppModel) {
+        self.model = model
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restart() }
+        }
+    }
+
+    /// Starts following a machine. Does nothing if it's already following this sign-in.
+    func start(_ credential: T3Credential) {
+        if let current = self.credential, current.address == credential.address,
+            current.accessToken == credential.accessToken
+        {
+            return
+        }
+        stop()
+        self.credential = credential
+        client = MCPClient(endpoint: credential.address.mcpURL, token: credential.accessToken)
+        let events = MCPEventStream(endpoint: credential.address.mcpURL, token: credential.accessToken)
+        streams = ThreadEventType.allCases.map { type in
+            Task { [weak self] in await self?.follow(type, with: events) }
+        }
+        refreshSoon()
+        log.info("Following \(credential.address.displayName, privacy: .public)")
+    }
+
+    /// Stops following and forgets what it knew.
+    func stop() {
+        guard credential != nil else { return }
+        streams.forEach { $0.cancel() }
+        streams = []
+        refresher?.cancel()
+        refresher = nil
+        finishedTimer?.cancel()
+        credential = nil
+        client = nil
+        askedAboutQuestions = []
+        tracker.reset()
+        model.fleet.unseenResult = nil
+        publish()
+    }
+
+    /// Reconnects everything, for after the Mac wakes.
+    func restart() {
+        guard let credential else { return }
+        stop()
+        start(credential)
+    }
+
+    // MARK: Events
+
+    private func follow(_ type: ThreadEventType, with events: MCPEventStream) async {
+        var cursor: String?
+        var retryDelay: Duration = .seconds(1)
+        while !Task.isCancelled {
+            do {
+                let items = try await events.open(type.rawValue, cursor: cursor)
+                retryDelay = .seconds(1)
+                for try await item in items {
+                    switch item {
+                    case .active(let position, let truncated):
+                        cursor = position
+                        // Events were missed, so rebuild from the thread list.
+                        if truncated { missedEvents(of: type) }
+                    case .event(let occurrence):
+                        cursor = occurrence.cursor ?? cursor
+                        receive(occurrence)
+                    case .heartbeat(let position):
+                        cursor = position ?? cursor
+                    case .error(let message):
+                        log.error("\(type.rawValue, privacy: .public) stream: \(message, privacy: .public)")
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                log.error(
+                    "\(type.rawValue, privacy: .public) stream ended: \(String(describing: error), privacy: .public)")
+                onTrouble()
+            }
+            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: retryDelay)
+            retryDelay = min(retryDelay * 2, .seconds(30))
+        }
+    }
+
+    private func receive(_ occurrence: EventOccurrence) {
+        guard let event = try? occurrence.decode(ThreadEvent.self) else { return }
+        log.debug("\(occurrence.name, privacy: .public) event")
+        if let result = tracker.apply(event, at: .now) { show(result) }
+        if let threadID = event.threadID { askedAboutQuestions.remove(threadID) }
+        publish()
+        // An event usually means a thread started or stopped working too.
+        refreshSoon()
+    }
+
+    private func missedEvents(of type: ThreadEventType) {
+        if type == .guestRequest || type == .guestRequestResolved { tracker.forgetGuestRequests() }
+        askedAboutQuestions = []
+        refreshSoon()
+    }
+
+    // MARK: Thread list
+
+    /// Reads the thread list now, then keeps reading it on a timer.
+    private func refreshSoon() {
+        refresher?.cancel()
+        refresher = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let interval = await refresh()
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    /// Reads the thread list. Returns how long to wait before the next read.
+    private func refresh() async -> Duration {
+        guard let client else { return Self.quietRefresh }
+        let takenAt = Date.now
+        let list: ThreadList
+        do {
+            list = try await client.callTool(
+                "t3_thread_list",
+                arguments: [
+                    "allProjects": .bool(true),
+                    "statuses": .array(ThreadSummary.activeStatuses.map { .string($0.rawValue) }),
+                    "limit": .number(100),
+                ]
+            )
+        } catch {
+            guard !Task.isCancelled else { return Self.quietRefresh }
+            log.error("Thread list: \(String(describing: error), privacy: .public)")
+            onTrouble()
+            return Self.quietRefresh
+        }
+
+        // Waits that no event explained yet: ask once whether they're questions.
+        var pendingQuestions: [String: [String]] = [:]
+        let waiting = list.threads.filter { $0.isWaiting && !$0.isSubagent }
+        askedAboutQuestions.formIntersection(waiting.map(\.threadID))
+        for thread in waiting
+        where !tracker.hasRequests(inThread: thread.threadID) && !askedAboutQuestions.contains(thread.threadID) {
+            askedAboutQuestions.insert(thread.threadID)
+            let pending: PendingQuestions? = try? await client.callTool(
+                "t3_pending_request",
+                arguments: ["action": .string("list"), "threadId": .string(thread.threadID)]
+            )
+            if let pending { pendingQuestions[thread.threadID] = pending.requestIds }
+        }
+        guard !Task.isCancelled else { return Self.quietRefresh }
+
+        tracker.apply(list.threads, pendingQuestions: pendingQuestions, takenAt: takenAt)
+        publish()
+        return tracker.runningThreads > 0 || !tracker.attention.isEmpty ? Self.busyRefresh : Self.quietRefresh
+    }
+
+    // MARK: Output
+
+    private func publish() {
+        if model.fleet.runningThreads != tracker.runningThreads {
+            model.fleet.runningThreads = tracker.runningThreads
+        }
+        if model.fleet.attention != tracker.attention {
+            model.fleet.attention = tracker.attention
+        }
+    }
+
+    private func show(_ result: FleetState.RunResult) {
+        switch result {
+        case .failed:
+            // Stays until the person looks.
+            finishedTimer?.cancel()
+            model.fleet.unseenResult = .failed
+        case .finished:
+            // A failure that hasn't been seen matters more.
+            guard model.fleet.unseenResult != .failed else { return }
+            model.fleet.unseenResult = .finished
+            finishedTimer?.cancel()
+            finishedTimer = Task { [weak self] in
+                try? await Task.sleep(for: Self.finishedLook)
+                guard !Task.isCancelled, let self, model.fleet.unseenResult == .finished else { return }
+                model.fleet.unseenResult = nil
+            }
+        }
+    }
+}
