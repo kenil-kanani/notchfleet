@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest something that would help NotchFleet do its job.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        NotchFleet has a narrow job: tell you when a T3 Code agent needs you, let you answer from the notch,
+        and tell you when runs finish or fail. Ideas that serve that job are the best fit.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation where NotchFleet falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you've tried or considered
