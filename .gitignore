@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.orig
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcworkspace/xcuserdata/
+
+# Build output
+/dist/
+*.app
+*.dmg
+*.zip
+
+# Editors
+.vscode/
+.idea/
