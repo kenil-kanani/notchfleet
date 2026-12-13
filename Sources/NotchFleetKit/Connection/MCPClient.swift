@@ -196,6 +196,38 @@ public enum MCPError: Error, Hashable, Sendable {
     case transport(String)
 }
 
+/// Why T3 Code refused a tool call, read from the failure it sends back.
+public struct ToolFailure: Decodable, Hashable, Sendable {
+    /// A code like `runtime_mode_escalation_denied`, when T3 Code gave one.
+    public let code: String?
+    public let message: String
+
+    /// T3 Code sends a refusal as JSON text with a `code` and a `message`. Anything else is
+    /// taken as the message itself.
+    public init(text: String) {
+        if let failure = try? JSONDecoder().decode(Self.self, from: Data(text.utf8)) {
+            self = failure
+        } else {
+            code = nil
+            message = text
+        }
+    }
+
+    /// The sign-in's access is below the thread's, so T3 Code won't take this from NotchFleet.
+    public var isAccessTooLow: Bool {
+        code == "runtime_mode_escalation_denied" || code == "interaction_mode_escalation_denied"
+            || code == "capability_denied"
+    }
+}
+
+extension MCPError {
+    /// The refusal, if a tool ran and refused.
+    public var toolFailure: ToolFailure? {
+        guard case .toolFailed(let text) = self else { return nil }
+        return ToolFailure(text: text)
+    }
+}
+
 struct RPCMessage: Decodable {
     let id: Int?
     let result: JSONValue?

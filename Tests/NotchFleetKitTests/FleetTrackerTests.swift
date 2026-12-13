@@ -37,6 +37,17 @@ struct FleetTrackerTests {
         #expect(tracker.attention.isEmpty)
     }
 
+    @Test func anAnswerSentFromHereClearsTheQuestionRightAway() {
+        var tracker = FleetTracker()
+        tracker.apply(event(.needsInput(requestID: "r-1", input: .userInput)), at: start)
+        tracker.apply(event(.needsInput(requestID: "r-2", input: .userInput), thread: "t-2"), at: start)
+        tracker.resolve("r-1")
+        #expect(tracker.attention.items.map(\.id) == ["r-2"])
+        // Its event arriving later changes nothing.
+        tracker.apply(event(.inputResolved(requestID: "r-1")), at: start)
+        #expect(tracker.attention.items.map(\.id) == ["r-2"])
+    }
+
     @Test func approvalsAndGuestsHaveTheirOwnKinds() {
         var tracker = FleetTracker()
         tracker.apply(event(.needsInput(requestID: "r-1", input: .approval)), at: start)

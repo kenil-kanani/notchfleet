@@ -64,6 +64,32 @@ open dist/NotchFleet.app --args --preview question
 
 A launch with `--preview` doesn't connect to T3 Code, so it never asks for Keychain access.
 
+### Answering questions
+
+When an agent asks a question, a card grows out of the notch with T3 Code's own question
+layout: options with descriptions, a field for your own answer, and paging when one request
+holds several questions.
+
+- Click an option or press **1**–**9**, then **Submit answer**. While you type your own
+  answer, the shortcuts are **⌥1**–**⌥9**.
+- **Return** goes to the next question or sends. **Esc** stops typing, then hides the card.
+- The card never takes the keyboard when it appears. Typing starts only after you click it.
+- **Later** hides the card for 5 minutes. **Show Question** in the menu brings it back.
+- An answer counts as sent only when T3 Code takes it. If it can't be sent, the card keeps
+  your answer and offers **Retry**.
+- If you answer in T3 Code or on your phone first, the card closes by itself.
+
+T3 Code takes answers only from apps signed in at the thread's access level or higher. When
+NotchFleet's sign-in is below it, the card says so and opens the thread in T3 Code instead.
+
+Debug builds can show a made-up question without T3 Code. The samples are `single`, `multi`,
+`paged`, `typed`, `access`, `unsent`, `unreadable` and `elsewhere`:
+
+```sh
+CONFIGURATION=debug make app
+open dist/NotchFleet.app --args --question paged
+```
+
 ### Tasks
 
 Run `make help` to see every task, including `make test` and `make lint`. To also run the
@@ -82,6 +108,7 @@ T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
 | `Sources/NotchFleetKit/Fleet` | Threads and events, and what they mean for Peek |
 | `Sources/NotchFleet` | The menu bar app: status item, Peek beside the notch and Settings |
 | `Sources/NotchFleet/Onboarding` | The window that connects NotchFleet to T3 Code |
+| `Sources/NotchFleet/Questions` | The question card that grows out of the notch |
 | `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |
 | `Support` | The app's `Info.plist` and icon |
 | `scripts` | Building the app bundle and drawing the icon |

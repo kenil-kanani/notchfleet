@@ -10,6 +10,7 @@ final class AppController {
     private let settings: SettingsWindowController
     private let statusItem: StatusItemController
     private let peekPanel: PeekPanelController
+    private let questions: QuestionCardController
     private var powerObserver: (any NSObjectProtocol)?
 
     init(arguments: [String]) {
@@ -17,7 +18,14 @@ final class AppController {
         let model = AppModel(preferences: preferences)
         model.previewStatus = LaunchOptions.previewStatus(in: arguments)
 
-        let connections = ConnectionManager(model: model, loadsSavedSignIn: model.previewStatus == nil)
+        #if DEBUG
+            let sample = Self.option("--question", in: arguments).flatMap { SampleQuestions($0, model: model) }
+        #else
+            let sample: (any QuestionSource)? = nil
+        #endif
+
+        let connections = ConnectionManager(model: model, loadsSavedSignIn: model.previewStatus == nil && sample == nil)
+        let questions = QuestionCardController(model: model, source: sample ?? connections.fleet)
         let onboarding = OnboardingWindowController(connections: connections, preferences: preferences)
         let settings = SettingsWindowController(preferences: preferences, connections: connections) {
             onboarding.show()
@@ -26,12 +34,19 @@ final class AppController {
         self.connections = connections
         self.onboarding = onboarding
         self.settings = settings
+        self.questions = questions
         statusItem = StatusItemController(
             model: model,
             openSettings: { settings.show() },
-            connect: { onboarding.show() }
+            connect: { onboarding.show() },
+            hasHiddenQuestion: { questions.hasHiddenQuestion },
+            showQuestions: { questions.showHiddenQuestions() }
         )
         peekPanel = PeekPanelController(model: model)
+        #if DEBUG
+            sample?.start()
+            if sample != nil, arguments.contains("--autoplay") { questions.autoplay() }
+        #endif
 
         powerObserver = NotificationCenter.default.addObserver(
             forName: .NSProcessInfoPowerStateDidChange,
@@ -58,5 +73,11 @@ final class AppController {
 
     func showSettings() {
         settings.show()
+    }
+
+    /// The value after a launch flag, like `--question single`.
+    private static func option(_ flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
     }
 }

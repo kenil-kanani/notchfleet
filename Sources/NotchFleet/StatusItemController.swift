@@ -10,16 +10,23 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let connect: @MainActor () -> Void
     private let summaryItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let connectItem = NSMenuItem(title: "Connect to T3 Code…", action: nil, keyEquivalent: "")
+    private let questionItem = NSMenuItem(title: "Show Question", action: nil, keyEquivalent: "")
+    private let hasHiddenQuestion: @MainActor () -> Bool
+    private let showQuestions: @MainActor () -> Void
     private var previewItems: [NSMenuItem] = []
 
     init(
         model: AppModel,
         openSettings: @escaping @MainActor () -> Void,
-        connect: @escaping @MainActor () -> Void
+        connect: @escaping @MainActor () -> Void,
+        hasHiddenQuestion: @escaping @MainActor () -> Bool,
+        showQuestions: @escaping @MainActor () -> Void
     ) {
         self.model = model
         self.openSettings = openSettings
         self.connect = connect
+        self.hasHiddenQuestion = hasHiddenQuestion
+        self.showQuestions = showQuestions
         super.init()
 
         item.menu = makeMenu()
@@ -27,6 +34,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             guard let self else { return }
             render(status: model.menuBarStatus, preview: model.previewStatus)
             connectItem.isHidden = model.fleet.connection != .signedOut
+            questionItem.isHidden = !hasHiddenQuestion()
         }
     }
 
@@ -54,6 +62,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         connectItem.action = #selector(connectToT3Code)
         connectItem.target = self
         menu.addItem(connectItem)
+        // Brings back a question hidden with Later.
+        questionItem.action = #selector(showQuestion)
+        questionItem.target = self
+        menu.addItem(questionItem)
         menu.addItem(.separator())
 
         // Shows each of Peek's looks without waiting for agents to do something.
@@ -94,6 +106,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func stopPreview() {
         model.previewStatus = nil
+    }
+
+    @objc private func showQuestion() {
+        showQuestions()
     }
 
     @objc private func connectToT3Code() {
