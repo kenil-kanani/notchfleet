@@ -3,26 +3,30 @@ import NotchFleetKit
 import OSLog
 import Observation
 
-/// Where question cards get their questions and send answers. `FleetMonitor` in the app,
-/// a sample in debug builds.
+/// Where notch cards get what's waiting and send answers. `FleetMonitor` in the app, a sample
+/// in debug builds.
 @MainActor
-protocol QuestionSource: AnyObject {
+protocol CardSource: AnyObject {
     var machine: T3Credential? { get }
     var threads: [String: ThreadSummary] { get }
     func readQuestion(_ requestID: String, inThread threadID: String) async throws(MCPError) -> QuestionRequest
     func answer(_ requestID: String, inThread threadID: String, with answers: JSONValue) async throws(MCPError)
+    /// What an approval or a wait asks for, if T3 Code says.
+    func requestDetail(for item: AttentionItem) async -> RequestDetail?
     func projectTitle(for threadID: String) async -> String?
 }
 
-extension FleetMonitor: QuestionSource {}
+extension FleetMonitor: CardSource {}
 
-/// What the question card shows.
+/// What the notch card shows.
 @MainActor
 @Observable
-final class QuestionCard {
+final class NotchCard {
     enum Phase: Equatable {
         /// No card.
         case hidden
+        /// An approval, a wait or a guest message, which is finished in T3 Code.
+        case request(WaitingRequest)
         /// Options to pick, maybe a field to type in.
         case answering
         /// The answer is on its way.
@@ -40,9 +44,22 @@ final class QuestionCard {
     enum Confirmation: Equatable {
         case sent(to: String)
         case answeredElsewhere
+        /// An approval, wait or guest message that was dealt with in T3 Code.
+        case handledInT3Code
+    }
+
+    /// A request that NotchFleet shows but T3 Code finishes.
+    struct WaitingRequest: Equatable {
+        var kind: AttentionItem.Kind
+        var detail: RequestDetail?
+        /// The agent that asked, like Claude.
+        var agent: String
+        /// The guest who sent the message.
+        var askedBy: String?
     }
 
     struct Header: Equatable {
+        var kind = AttentionItem.Kind.question
         var machine = ""
         var title = ""
         var project: String?
@@ -75,18 +92,19 @@ final class QuestionCard {
     }
 }
 
-/// Shows a card in the notch for each question an agent asks, one at a time, and sends the
-/// answer back through T3 Code.
+/// Shows a card in the notch for each thing an agent waits on you for, one at a time, oldest
+/// first. Questions are answered right there; approvals, waits and guest messages show what
+/// they ask and open the thread in T3 Code, the only place they can be finished.
 @MainActor
-final class QuestionCardController {
+final class NotchCardController {
     /// How long a confirmation stays before the next card or the notch comes back.
     private static let confirmationTime: Duration = .milliseconds(1500)
     /// How long Later hides a question.
     private static let laterInterval: TimeInterval = 5 * 60
 
-    let card = QuestionCard()
+    let card = NotchCard()
     private let model: AppModel
-    private let source: any QuestionSource
+    private let source: any CardSource
     private let log = Logger(subsystem: "app.notchfleet.NotchFleet", category: "questions")
     private lazy var panel = NotchCardPanelController(card: card, controller: self)
 
@@ -99,7 +117,7 @@ final class QuestionCardController {
     private var work: Task<Void, Never>?
     private var wakeUp: Task<Void, Never>?
 
-    init(model: AppModel, source: any QuestionSource) {
+    init(model: AppModel, source: any CardSource) {
         self.model = model
         self.source = source
         trackChanges { [weak self] in
@@ -110,13 +128,13 @@ final class QuestionCardController {
         }
     }
 
-    /// Whether a question waits that has no card on screen, for the menu.
-    var hasHiddenQuestion: Bool {
-        !card.isShowingCard && model.fleet.attention.items.contains { $0.kind == .question }
+    /// Whether something waits that has no card on screen, for the menu.
+    var hasHiddenRequest: Bool {
+        !card.isShowingCard && !model.fleet.attention.isEmpty
     }
 
-    /// Shows waiting questions again, including ones hidden with Later.
-    func showHiddenQuestions() {
+    /// Shows waiting requests again, including ones hidden with Later.
+    func showHiddenRequests() {
         hiddenUntil = [:]
         update()
     }
@@ -124,11 +142,11 @@ final class QuestionCardController {
     // MARK: Following the queue
 
     private func update() {
-        let questions = model.fleet.attention.items.filter { $0.kind == .question }
+        let requests = model.fleet.attention.items
         if let item {
-            // The question went away without an answer from here: it was answered in T3
-            // Code or on a phone, or its run ended.
-            guard !questions.contains(where: { $0.id == item.id }) else { return }
+            // The request went away without an answer from here: it was handled in T3 Code
+            // or on a phone, or its run ended.
+            guard !requests.contains(where: { $0.id == item.id }) else { return }
             if !card.isOpen {
                 // Its card hadn't opened yet, so there's nothing to confirm.
                 work?.cancel()
@@ -136,19 +154,24 @@ final class QuestionCardController {
             } else {
                 switch card.phase {
                 case .sending, .confirmed: break
+                case .request: confirm(.handledInT3Code)
                 default: confirm(.answeredElsewhere)
                 }
                 return
             }
         }
-        guard !model.fleet.isPresenting else { return }
+        // The next card opens fresh from the notch once this one has folded away.
+        guard !model.fleet.isPresenting, !isFolding else { return }
         let now = Date.now
         hiddenUntil = hiddenUntil.filter { $0.value > now }
         scheduleWakeUp()
-        if let next = questions.first(where: { hiddenUntil[$0.id] == nil }) {
+        if let next = requests.first(where: { hiddenUntil[$0.id] == nil }) {
             show(next)
         }
     }
+
+    /// Whether the card is on its way back into the notch.
+    private var isFolding: Bool { !card.isOpen && card.phase != .hidden }
 
     /// Checks again when the first hidden question is due back.
     private func scheduleWakeUp() {
@@ -167,6 +190,10 @@ final class QuestionCardController {
         // A card that's folding away keeps its header until it's gone.
         if !card.isOpen { card.header = header(for: item) }
         card.isTyping = false
+        guard item.kind == .question else {
+            showRequest(item)
+            return
+        }
         work = Task { [weak self] in
             guard let self else { return }
             let request: QuestionRequest
@@ -194,6 +221,10 @@ final class QuestionCardController {
                 open(.answering)
             }
         }
+        fetchProject(for: item)
+    }
+
+    private func fetchProject(for item: AttentionItem) {
         Task { [weak self] in
             guard let self, let project = await source.projectTitle(for: item.threadID) else { return }
             projects[item.threadID] = project
@@ -201,10 +232,28 @@ final class QuestionCardController {
         }
     }
 
-    private func header(for item: AttentionItem, project: String? = nil) -> QuestionCard.Header {
+    /// Reads what an approval or a wait asks for, then opens its card. A guest's message
+    /// isn't readable from outside T3 Code, so its card says who sent it.
+    private func showRequest(_ item: AttentionItem) {
+        work = Task { [weak self] in
+            guard let self else { return }
+            let detail = item.kind == .guestRequest ? nil : await source.requestDetail(for: item)
+            guard !Task.isCancelled, self.item == item else { return }
+            card.header = header(for: item, project: projects[item.threadID])
+            card.form = nil
+            let agent = AgentNames.agent(provider: source.threads[item.threadID]?.providerInstanceID)
+            open(
+                .request(
+                    NotchCard.WaitingRequest(kind: item.kind, detail: detail, agent: agent, askedBy: item.askedBy)))
+        }
+        fetchProject(for: item)
+    }
+
+    private func header(for item: AttentionItem, project: String? = nil) -> NotchCard.Header {
         let thread = source.threads[item.threadID]
         let title = thread?.title ?? ""
-        return QuestionCard.Header(
+        return NotchCard.Header(
+            kind: item.kind,
             machine: source.machine?.machineName ?? "T3 Code",
             title: title.isEmpty ? "A thread" : title,
             project: project,
@@ -214,10 +263,10 @@ final class QuestionCardController {
         )
     }
 
-    private func open(_ phase: QuestionCard.Phase) {
+    private func open(_ phase: NotchCard.Phase) {
         card.phase = phase
         card.isOpen = true
-        model.cardStatus = .question
+        model.cardStatus = item?.kind.peekStatus ?? .question
         panel.show()
     }
 
@@ -229,8 +278,15 @@ final class QuestionCardController {
         card.form?.toggle(number: number)
     }
 
-    /// The main button: the next question, or send.
+    /// The main button: the next question, send, or open T3 Code for what's finished there.
     func primaryAction() {
+        switch card.phase {
+        case .request, .needsAccess, .unreadable:
+            openInT3Code()
+            return
+        default:
+            break
+        }
         guard let form = card.form else { return }
         switch card.phase {
         case .answering:
@@ -302,14 +358,14 @@ final class QuestionCardController {
     }
 
     /// Folds the card into one line for a moment, then moves on.
-    private func confirm(_ confirmation: QuestionCard.Confirmation) {
+    private func confirm(_ confirmation: NotchCard.Confirmation) {
         work?.cancel()
         card.phase = .confirmed(confirmation)
         card.isOpen = true
         model.cardStatus =
             switch confirmation {
             case .sent: .done
-            case .answeredElsewhere: nil
+            case .answeredElsewhere, .handledInT3Code: nil
             }
         panel.show()
         work = Task { [weak self] in
@@ -319,11 +375,11 @@ final class QuestionCardController {
         }
     }
 
-    /// Moves to the next question, or puts the notch back.
+    /// Moves to the next request, or puts the notch back.
     private func finish() {
         item = nil
         card.form = nil
-        let hasNext = model.fleet.attention.items.contains { $0.kind == .question && hiddenUntil[$0.id] == nil }
+        let hasNext = model.fleet.attention.items.contains { hiddenUntil[$0.id] == nil }
         if hasNext {
             update()
         } else {
@@ -332,28 +388,33 @@ final class QuestionCardController {
     }
 
     /// Folds the card back into the notch. It keeps its content while it folds, and lets
-    /// go of it once the panel is gone, unless another card opened meanwhile.
+    /// go of it once the panel is gone. Then the next request, if any, opens fresh.
     private func close() {
         work?.cancel()
         item = nil
         card.isOpen = false
         card.isTyping = false
         model.cardStatus = nil
-        panel.hide { [card] in
+        panel.hide { [weak self, card] in
             guard !card.isOpen else { return }
             card.phase = .hidden
             card.form = nil
+            self?.update()
         }
-        update()
     }
 
     #if DEBUG
-        /// Answers sample questions by itself, a step every `interval`, for checking the
-        /// whole flow without clicking: picks the first option, then goes on.
+        /// Goes through sample cards by itself, a step every `interval`, for checking the
+        /// whole flow without clicking: picks the first option and goes on, and puts off
+        /// requests that are finished in T3 Code with Later.
         func autoplay(every interval: Duration = .milliseconds(1400)) {
             Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)
+                    if let self, case .request = card.phase, card.isOpen {
+                        later()
+                        continue
+                    }
                     guard let self, card.phase == .answering, let form = card.form, let question = form.current
                     else { continue }
                     if !question.options.isEmpty && !form.isSelected(question.options[0]) && !form.canAdvance {

@@ -195,7 +195,7 @@ final class FleetMonitor {
         return tracker.runningThreads > 0 || !tracker.attention.isEmpty ? Self.busyRefresh : Self.quietRefresh
     }
 
-    // MARK: Questions
+    // MARK: Cards
 
     /// The machine this monitor follows.
     var machine: T3Credential? { credential }
@@ -223,6 +223,26 @@ final class FleetMonitor {
         tracker.resolve(requestID)
         publish()
         refreshSoon()
+    }
+
+    /// What an approval or a wait asks for, from the thread's newest activity. Nil when it
+    /// can't be read, and the card then says less.
+    func requestDetail(for item: AttentionItem) async -> RequestDetail? {
+        guard let client, item.kind == .approval || item.kind == .wait else { return nil }
+        let page: ThreadActivity
+        do {
+            page = try await client.callTool(
+                "t3_thread_read",
+                arguments: [
+                    "threadId": .string(item.threadID), "view": .string("activity"), "limit": .number(20),
+                    "runLimit": .number(1), "maxCharsPerItem": .number(2000),
+                ]
+            )
+        } catch {
+            log.error("Reading a request: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        return item.kind == .approval ? page.waitingApproval : page.waitingRequest
     }
 
     /// The thread's project name, reading the project list if this project is new.

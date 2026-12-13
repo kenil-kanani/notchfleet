@@ -20,10 +20,17 @@ final class ConnectionManager {
     @ObservationIgnored private var checker: Task<Void, Never>?
     @ObservationIgnored private var isChecking = false
 
-    /// - Parameter loadsSavedSignIn: `false` leaves the Keychain alone, for `--preview`, which
-    ///   shows a fixed look and doesn't need T3 Code.
-    init(model: AppModel, loadsSavedSignIn: Bool = true) {
+    /// Acts signed in without a machine, for sample cards.
+    let staysConnected: Bool
+
+    /// - Parameters:
+    ///   - loadsSavedSignIn: `false` leaves the Keychain alone, for `--preview`, which shows a
+    ///     fixed look and doesn't need T3 Code.
+    ///   - staysConnected: Acts signed in without a machine, for `--card`, so Peek follows the
+    ///     sample requests the way it follows real ones.
+    init(model: AppModel, loadsSavedSignIn: Bool = true, staysConnected: Bool = false) {
         self.model = model
+        self.staysConnected = staysConnected
         fleet = FleetMonitor(model: model)
         credential = loadsSavedSignIn ? CredentialStore.loadAll().first : nil
         publish()
@@ -104,7 +111,8 @@ final class ConnectionManager {
     }
 
     private func publish() {
-        let connection = FleetState.Connection.resolve(credential: credential, lastCheck: lastCheck, now: .now)
+        let connection: FleetState.Connection =
+            staysConnected ? .connected : .resolve(credential: credential, lastCheck: lastCheck, now: .now)
         model.fleet.connection = connection
         // Follow the agents while signed in. While T3 Code is away, the streams keep retrying.
         if let credential, connection != .signedOut {

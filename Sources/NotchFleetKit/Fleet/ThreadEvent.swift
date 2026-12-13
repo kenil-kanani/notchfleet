@@ -37,19 +37,29 @@ public struct ThreadEvent: Decodable, Hashable, Sendable {
     public let occurredAt: Date?
     /// A subagent's thread. NotchFleet leaves these out.
     public let isSubagentChild: Bool
+    /// Who caused it, when T3 Code knows their name, like the guest who sent a message.
+    public let actorName: String?
     public let kind: Kind
 
-    public init(id: String, threadID: String?, occurredAt: Date?, isSubagentChild: Bool = false, kind: Kind) {
+    public init(
+        id: String, threadID: String?, occurredAt: Date?, isSubagentChild: Bool = false, actorName: String? = nil,
+        kind: Kind
+    ) {
         self.id = id
         self.threadID = threadID
         self.occurredAt = occurredAt
         self.isSubagentChild = isSubagentChild
+        self.actorName = actorName
         self.kind = kind
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, threadId, occurredAt, isSubagentChild, type
+        case id, threadId, occurredAt, isSubagentChild, actor, type
         case requestId, kind, outcome, guestMessageId
+    }
+
+    private struct Actor: Decodable {
+        var label: String?
     }
 
     public init(from decoder: any Decoder) throws {
@@ -58,6 +68,8 @@ public struct ThreadEvent: Decodable, Hashable, Sendable {
         threadID = try container.decodeIfPresent(String.self, forKey: .threadId)
         occurredAt = try container.decodeIfPresent(String.self, forKey: .occurredAt).flatMap(ISODate.parse)
         isSubagentChild = try container.decodeIfPresent(Bool.self, forKey: .isSubagentChild) ?? false
+        let actor = try? container.decodeIfPresent(Actor.self, forKey: .actor)
+        actorName = actor?.label?.trimmed.nilIfEmpty
 
         let type = try container.decode(String.self, forKey: .type)
         switch ThreadEventType(rawValue: type) {

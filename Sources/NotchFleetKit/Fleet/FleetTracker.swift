@@ -17,7 +17,7 @@ public struct FleetTracker: Sendable {
 
     /// Whether events or the pending question list already explain a thread's wait.
     public func hasRequests(inThread threadID: String) -> Bool {
-        attention.items.contains { $0.threadID == threadID && $0.kind != .guestRequest && !Self.isWait($0.id) }
+        attention.items.contains { $0.threadID == threadID && ($0.kind == .question || $0.kind == .approval) }
     }
 
     /// Applies a fresh thread list.
@@ -53,7 +53,7 @@ public struct FleetTracker: Sendable {
             if !attention.items.contains(where: { $0.threadID == thread.threadID && $0.kind != .guestRequest }) {
                 insert(
                     AttentionItem(
-                        id: Self.waitID(thread.threadID), threadID: thread.threadID, kind: .approval,
+                        id: Self.waitID(thread.threadID), threadID: thread.threadID, kind: .wait,
                         arrivedAt: thread.updatedAt ?? takenAt),
                     at: takenAt
                 )
@@ -78,7 +78,8 @@ public struct FleetTracker: Sendable {
         case .guestRequest(let messageID):
             insert(
                 AttentionItem(
-                    id: Self.guestID(messageID), threadID: threadID, kind: .guestRequest, arrivedAt: arrivedAt),
+                    id: Self.guestID(messageID), threadID: threadID, kind: .guestRequest, arrivedAt: arrivedAt,
+                    askedBy: event.actorName),
                 at: now
             )
         case .guestRequestResolved(let messageID):
@@ -126,5 +127,4 @@ public struct FleetTracker: Sendable {
 
     private static func waitID(_ threadID: String) -> String { "wait:\(threadID)" }
     private static func guestID(_ messageID: String) -> String { "guest:\(messageID)" }
-    private static func isWait(_ id: String) -> Bool { id.hasPrefix("wait:") }
 }

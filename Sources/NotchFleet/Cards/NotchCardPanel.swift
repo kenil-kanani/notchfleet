@@ -69,15 +69,15 @@ final class NotchCardPanelController {
     private static let overshootRoom: CGFloat = 12
 
     private let panel = NotchCardPanel()
-    private let card: QuestionCard
-    private unowned let controller: QuestionCardController
+    private let card: NotchCard
+    private unowned let controller: NotchCardController
     private var cardSize: CGSize = .zero
     private var keyMonitor: Any?
     private var hiding: Task<Void, Never>?
     private var settling: Task<Void, Never>?
     private var screenObserver: (any NSObjectProtocol)?
 
-    init(card: QuestionCard, controller: QuestionCardController) {
+    init(card: NotchCard, controller: NotchCardController) {
         self.card = card
         self.controller = controller
         let host = CardHostingView(

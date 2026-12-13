@@ -13,8 +13,8 @@ struct NotchCardView: View {
     /// The notch's own bottom corners, which the card folds back into.
     static let notchRadius: CGFloat = 10
 
-    let card: QuestionCard
-    let controller: QuestionCardController
+    let card: NotchCard
+    let controller: NotchCardController
     let onResize: (CGSize) -> Void
 
     @State private var contentSize: CGSize = .zero
@@ -101,7 +101,7 @@ struct NotchCardView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                     .transition(swap)
             case let phase:
-                QuestionCardContent(card: card, controller: controller, phase: phase)
+                CardContent(card: card, controller: controller, phase: phase)
                     .padding(.top, card.anchor.notchSize.height + 8)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
@@ -177,16 +177,18 @@ private struct NotchShape: Shape {
 
 // MARK: Card
 
-private struct QuestionCardContent: View {
-    let card: QuestionCard
-    let controller: QuestionCardController
+private struct CardContent: View {
+    let card: NotchCard
+    let controller: NotchCardController
     /// Given, not read from `card`, so a card fading out keeps showing what it showed.
-    let phase: QuestionCard.Phase
+    let phase: NotchCard.Phase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardHeader(header: card.header)
             switch phase {
+            case .request(let request):
+                RequestBody(controller: controller, request: request)
             case .answering, .sending:
                 if let form = card.form, let question = form.current {
                     QuestionBody(
@@ -231,15 +233,26 @@ private struct QuestionCardContent: View {
 
 /// Status, machine and age, then the thread's title, then its project and model.
 private struct CardHeader: View {
-    let header: QuestionCard.Header
+    let header: NotchCard.Header
+
+    /// T3 Code's name, color and icon for each kind of wait.
+    private var status: (label: String, color: Color, symbol: String) {
+        switch header.kind {
+        case .question: ("Input", T3.indigo, "questionmark.bubble")
+        case .approval: ("Approval", T3.amber, "checkmark.shield")
+        case .wait: ("Waiting", T3.amber, "hourglass")
+        case .guestRequest: ("Guest", T3.pink, "person.crop.circle.badge.clock")
+        }
+    }
 
     var body: some View {
+        let status = status
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Image(systemName: "questionmark.bubble")
+                Image(systemName: status.symbol)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(T3.indigo)
-                Text("Input").fontWeight(.medium).foregroundStyle(T3.indigo)
+                    .foregroundStyle(status.color)
+                Text(status.label).fontWeight(.medium).foregroundStyle(status.color)
                 Text("·").foregroundStyle(T3.dim)
                 Text(header.machine).foregroundStyle(T3.secondary)
                 Spacer(minLength: 8)
@@ -286,8 +299,8 @@ private struct CardHeader: View {
 
 /// The question, its options, a field for your own answer, and the buttons.
 private struct QuestionBody: View {
-    let card: QuestionCard
-    let controller: QuestionCardController
+    let card: NotchCard
+    let controller: NotchCardController
     let form: QuestionForm
     let question: UserQuestion
     let isSending: Bool
@@ -521,12 +534,18 @@ private struct AnswerField: View {
 
 private struct Inset: View {
     let text: String
+    /// Commands, paths and names, in a monospaced font.
+    var isCode = false
+    var lineLimit: Int?
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12.5))
+            .font(isCode ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
             .foregroundStyle(Color(hex: 0xE5E5E5))
             .lineSpacing(2)
+            .lineLimit(lineLimit)
+            .truncationMode(.tail)
+            .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -538,7 +557,7 @@ private struct Inset: View {
 
 /// Later and Open in T3 Code on the left, the card's own buttons on the right.
 private struct Footer<Trailing: View>: View {
-    let controller: QuestionCardController
+    let controller: NotchCardController
     var hint: String?
     /// Whether Open in T3 Code sits on the left. Cards that only open T3 Code put it on the right.
     var opensInline = true
@@ -562,7 +581,7 @@ private struct Footer<Trailing: View>: View {
 }
 
 private struct OpenButton: View {
-    let controller: QuestionCardController
+    let controller: NotchCardController
     let kind: T3ButtonStyle.Kind
 
     var body: some View {
@@ -578,11 +597,136 @@ private struct OpenButton: View {
     }
 }
 
+// MARK: Requests
+
+/// What an approval, wait or guest message asks for, and the way to T3 Code, where it's
+/// finished. Return opens it, Esc is Later.
+private struct RequestBody: View {
+    let controller: NotchCardController
+    let request: NotchCard.WaitingRequest
+
+    var body: some View {
+        let content = RequestContent(request)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: content.symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(content.color)
+                    .frame(width: 14)
+                Text(content.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(T3.text)
+                    .lineLimit(2)
+            }
+            if let inset = content.inset {
+                Inset(text: inset, isCode: content.isCode, lineLimit: 6)
+            }
+            if let note = content.note {
+                Text(note)
+                    .font(.system(size: 12))
+                    .foregroundStyle(T3.muted)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+
+        HStack(spacing: 8) {
+            Text(content.hint).font(.system(size: 12)).foregroundStyle(T3.secondary).lineLimit(1)
+            Spacer(minLength: 8)
+            Button("Later") { controller.later() }
+                .buttonStyle(T3ButtonStyle(kind: .outline, isCompact: true))
+                .help("Hide this for 5 minutes (Esc)")
+            OpenButton(controller: controller, kind: .primary)
+        }
+    }
+}
+
+/// The words and icon for a request, using T3 Code's own names for approvals.
+private struct RequestContent {
+    var title: String
+    var symbol: String
+    var color: Color
+    /// The command, path or name, shown as it is.
+    var inset: String?
+    var isCode = true
+    var note: String?
+    var hint = "Finish it in T3 Code"
+
+    init(_ request: NotchCard.WaitingRequest) {
+        color = T3.amber
+        switch (request.kind, request.detail) {
+        case (.guestRequest, _):
+            let name = request.askedBy.map { "\($0) (guest)" } ?? "A guest"
+            title = "\(name) wants to send a message"
+            symbol = "person.crop.circle.badge.clock"
+            color = T3.pink
+            note = "Guest messages wait until you send or dismiss them."
+            hint = "Send or dismiss in T3 Code"
+        case (_, .approval(let prompt?, _, _)):
+            title = "\(request.agent.capitalizedFirst) wants your approval"
+            symbol = "checkmark.shield"
+            inset = prompt
+            hint = "Approve or decline in T3 Code"
+        case (_, .approval(nil, let kind, let reason)):
+            (title, symbol) = Self.approval(kind)
+            note = reason
+            hint = "Approve or decline in T3 Code"
+        case (_, .secret(let name)):
+            title = "Secret requested"
+            symbol = "key"
+            color = T3.indigo
+            inset = name
+            note = "Secrets are never typed into NotchFleet."
+        case (_, .machineLink(let address)):
+            title = "Machine link requested"
+            symbol = "link"
+            color = T3.indigo
+            inset = address
+            note = "Pairing codes are never typed into NotchFleet."
+        case (_, .move(let machine)):
+            title = machine.map { "Wants to move this thread to \($0)" } ?? "Wants to move this thread"
+            symbol = "arrow.right.circle"
+            color = T3.indigo
+        case (_, .feedback):
+            title = "Wants to send a report to the T3 team"
+            symbol = "text.bubble"
+            color = T3.indigo
+            note = "Review what it sends in T3 Code."
+        case (.approval, nil):
+            title = "\(request.agent.capitalizedFirst) wants your approval"
+            symbol = "checkmark.shield"
+            note = "Open the thread to see what the agent wants to do."
+            hint = "Approve or decline in T3 Code"
+        case (_, nil):
+            title = "Waiting for you"
+            symbol = "hourglass"
+            note = "Something in T3 Code needs you, like a secret or a sign-in step."
+        }
+    }
+
+    private static func approval(_ kind: RequestDetail.ApprovalKind?) -> (String, String) {
+        switch kind {
+        case .command: ("Command approval", "terminal")
+        case .fileChange: ("File change approval", "doc.badge.ellipsis")
+        case .fileRead: ("File read approval", "doc.text.magnifyingglass")
+        case .permission: ("App permission approval", "lock.shield")
+        case .appRequest: ("App access approval", "puzzlepiece.extension")
+        case nil: ("Approval needed", "checkmark.shield")
+        }
+    }
+}
+
+extension String {
+    /// "the agent" as the start of a sentence.
+    fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
 // MARK: Pill
 
 /// One line under the camera, for a moment, after a question is done.
 private struct ConfirmationPill: View {
-    let confirmation: QuestionCard.Confirmation
+    let confirmation: NotchCard.Confirmation
     let topInset: CGFloat
 
     var body: some View {
@@ -609,20 +753,21 @@ private struct ConfirmationPill: View {
         switch confirmation {
         case .sent(let agent): "Answer sent to \(agent)"
         case .answeredElsewhere: "Answered in T3 Code"
+        case .handledInT3Code: "Handled in T3 Code"
         }
     }
 
     private var detail: String? {
         switch confirmation {
         case .sent: "· agent continues"
-        case .answeredElsewhere: nil
+        case .answeredElsewhere, .handledInT3Code: nil
         }
     }
 
     private var color: Color {
         switch confirmation {
         case .sent: T3.green
-        case .answeredElsewhere: T3.secondary
+        case .answeredElsewhere, .handledInT3Code: T3.secondary
         }
     }
 }

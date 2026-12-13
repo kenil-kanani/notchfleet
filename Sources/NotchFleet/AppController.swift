@@ -10,7 +10,7 @@ final class AppController {
     private let settings: SettingsWindowController
     private let statusItem: StatusItemController
     private let peekPanel: PeekPanelController
-    private let questions: QuestionCardController
+    private let questions: NotchCardController
     private var powerObserver: (any NSObjectProtocol)?
 
     init(arguments: [String]) {
@@ -19,13 +19,14 @@ final class AppController {
         model.previewStatus = LaunchOptions.previewStatus(in: arguments)
 
         #if DEBUG
-            let sample = Self.option("--question", in: arguments).flatMap { SampleQuestions($0, model: model) }
+            let sample = Self.option("--card", in: arguments).flatMap { SampleCards($0, model: model) }
         #else
-            let sample: (any QuestionSource)? = nil
+            let sample: (any CardSource)? = nil
         #endif
 
-        let connections = ConnectionManager(model: model, loadsSavedSignIn: model.previewStatus == nil && sample == nil)
-        let questions = QuestionCardController(model: model, source: sample ?? connections.fleet)
+        let connections = ConnectionManager(
+            model: model, loadsSavedSignIn: model.previewStatus == nil && sample == nil, staysConnected: sample != nil)
+        let questions = NotchCardController(model: model, source: sample ?? connections.fleet)
         let onboarding = OnboardingWindowController(connections: connections, preferences: preferences)
         let settings = SettingsWindowController(preferences: preferences, connections: connections) {
             onboarding.show()
@@ -39,8 +40,8 @@ final class AppController {
             model: model,
             openSettings: { settings.show() },
             connect: { onboarding.show() },
-            hasHiddenQuestion: { questions.hasHiddenQuestion },
-            showQuestions: { questions.showHiddenQuestions() }
+            hasHiddenRequest: { questions.hasHiddenRequest },
+            showRequests: { questions.showHiddenRequests() }
         )
         peekPanel = PeekPanelController(model: model)
         #if DEBUG
@@ -59,14 +60,14 @@ final class AppController {
         }
     }
 
-    /// Opens the onboarding window when there's no sign-in yet. `--preview` skips it.
+    /// Opens the onboarding window when there's no sign-in yet. `--preview` and `--card` skip it.
     func showOnboardingIfNeeded(arguments: [String]) {
         #if DEBUG
             if let flag = arguments.firstIndex(of: "--onboarding"), arguments.indices.contains(flag + 1) {
                 return onboarding.show(sample: arguments[flag + 1])
             }
         #endif
-        if model.previewStatus == nil, connections.credential == nil {
+        if model.previewStatus == nil, !connections.staysConnected, connections.credential == nil {
             onboarding.show()
         }
     }
@@ -75,7 +76,7 @@ final class AppController {
         settings.show()
     }
 
-    /// The value after a launch flag, like `--question single`.
+    /// The value after a launch flag, like `--card single`.
     private static func option(_ flag: String, in arguments: [String]) -> String? {
         guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
         return arguments[index + 1]
