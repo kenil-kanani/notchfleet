@@ -36,16 +36,17 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    /// An agent is busy on it.
+    /// An agent is busy on it. `waiting` means the agent waits on background work it started,
+    /// like a long command, so it's still working.
     public var isWorking: Bool {
         switch status {
-        case .preparing, .queued, .starting, .running: !waitingForInput
+        case .preparing, .queued, .starting, .running, .waiting: !waitingForInput
         default: false
         }
     }
 
-    /// An agent waits on a person.
-    public var isWaiting: Bool { status == .waiting || waitingForInput }
+    /// An agent waits on a person: a question, an approval, a secret or a sign-in step.
+    public var isWaiting: Bool { waitingForInput }
 
     private enum CodingKeys: String, CodingKey {
         case threadId, title, status, waitingForInput, relationshipToParent, updatedAt

@@ -17,12 +17,14 @@ struct FleetTrackerTests {
                 ThreadSummary(threadID: "a", status: .running),
                 ThreadSummary(threadID: "b", status: .starting),
                 ThreadSummary(threadID: "c", status: .running, isSubagent: true),
-                ThreadSummary(threadID: "d", status: .waiting),
+                ThreadSummary(threadID: "d", status: .running, waitingForInput: true),
+                ThreadSummary(threadID: "e", status: .waiting),
             ],
             takenAt: start
         )
-        #expect(tracker.runningThreadIDs == ["a", "b"])
-        #expect(tracker.runningThreads == 2)
+        #expect(tracker.runningThreadIDs == ["a", "b", "e"])
+        #expect(tracker.runningThreads == 3)
+        #expect(tracker.attention.items.map(\.threadID) == ["d"])
     }
 
     @Test func aQuestionEventNeedsYouUntilItsAnswered() {
@@ -74,7 +76,7 @@ struct FleetTrackerTests {
 
     @Test func aWaitWithNoEventStillNeedsYou() {
         var tracker = FleetTracker()
-        tracker.apply([ThreadSummary(threadID: "t-1", status: .waiting)], takenAt: start)
+        tracker.apply([ThreadSummary(threadID: "t-1", status: .running, waitingForInput: true)], takenAt: start)
         #expect(tracker.attention.current?.kind == .approval)
         #expect(!tracker.hasRequests(inThread: "t-1"))
 
@@ -87,7 +89,7 @@ struct FleetTrackerTests {
     @Test func pendingQuestionsFromTheListAreQuestions() {
         var tracker = FleetTracker()
         tracker.apply(
-            [ThreadSummary(threadID: "t-1", status: .waiting)],
+            [ThreadSummary(threadID: "t-1", status: .running, waitingForInput: true)],
             pendingQuestions: ["t-1": ["r-1", "r-2"]],
             takenAt: start
         )

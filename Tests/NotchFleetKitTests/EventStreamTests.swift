@@ -209,7 +209,8 @@ struct ThreadSummaryTests {
             {"projectId":null,"currentThreadId":null,"threads":[
               {"threadId":"t-1","projectId":"p","title":"Fix the build","status":"running","waitingForInput":false,
                "parentThreadId":null,"relationshipToParent":null,"runtimeMode":"full-access","updatedAt":"2026-12-13T07:58:12.159Z"},
-              {"threadId":"t-2","projectId":"p","title":"Ask first","status":"waiting","parentThreadId":null,"relationshipToParent":null},
+              {"threadId":"t-2","projectId":"p","title":"Ask first","status":"running","waitingForInput":true,"parentThreadId":null,"relationshipToParent":null},
+              {"threadId":"t-5","projectId":"p","title":"Long build","status":"waiting","waitingForInput":false,"parentThreadId":null,"relationshipToParent":null},
               {"threadId":"t-3","projectId":"p","title":"Helper","status":"running","waitingForInput":false,
                "parentThreadId":"t-1","relationshipToParent":"subagent"},
               {"threadId":"t-4","projectId":"p","title":"Future","status":"hibernating","parentThreadId":null,"relationshipToParent":"fork"}
@@ -217,11 +218,12 @@ struct ThreadSummaryTests {
             """#
         let list = try JSONDecoder().decode(ThreadList.self, from: Data(json.utf8))
 
-        #expect(list.threads.map(\.threadID) == ["t-1", "t-2", "t-3", "t-4"])
-        #expect(list.threads.map(\.isWorking) == [true, false, true, false])
-        #expect(list.threads.map(\.isWaiting) == [false, true, false, false])
-        #expect(list.threads.map(\.isSubagent) == [false, false, true, false])
-        #expect(list.threads[3].status == .unknown)
+        #expect(list.threads.map(\.threadID) == ["t-1", "t-2", "t-5", "t-3", "t-4"])
+        // t-5 waits on its own background work, not on a person, so it's still working.
+        #expect(list.threads.map(\.isWorking) == [true, false, true, true, false])
+        #expect(list.threads.map(\.isWaiting) == [false, true, false, false, false])
+        #expect(list.threads.map(\.isSubagent) == [false, false, false, true, false])
+        #expect(list.threads[4].status == .unknown)
         #expect(list.threads[0].updatedAt != nil)
     }
 
