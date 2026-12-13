@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in NotchFleet doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't include sign-in tokens, pairing codes or private thread content.
+        Security problems go through the security policy, not a public issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start a thread in T3 Code that asks a question
+        2. Wait for the notch to open
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: notchfleet-version
+    attributes:
+      label: NotchFleet version
+      description: Settings → About shows it.
+    validations:
+      required: true
+  - type: input
+    id: t3code-version
+    attributes:
+      label: T3 Code version
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 15.2, MacBook Pro 14-inch (M3)
+    validations:
+      required: true
+  - type: dropdown
+    id: display
+    attributes:
+      label: Where did it happen?
+      options:
+        - Built-in display with a notch
+        - Display without a notch (floating panel)
+        - Menu bar icon
+        - Settings or onboarding
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots or a screen recording help a lot.
