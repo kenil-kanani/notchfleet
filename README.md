@@ -23,22 +23,47 @@ cd notchfleet
 make run
 ```
 
-`make run` builds `dist/NotchFleet.app` and opens it. NotchFleet doesn't connect to T3 Code
-yet, so to see Peek, choose a status from **Preview Peek** in its menu bar menu, or launch
-it with one:
+`make run` builds `dist/NotchFleet.app` and opens it. The first time, it walks you through
+connecting to T3 Code.
+
+### Connecting to T3 Code
+
+NotchFleet signs in through T3 Code's own approval page, the same way any MCP app does.
+
+1. Open T3 Code. NotchFleet looks for it at `localhost:3773`, or you can enter another
+   machine's address.
+2. Pick what NotchFleet may do, then click **Continue in browser**.
+3. On T3 Code's page, choose the same level and approve. If that browser isn't signed in to
+   T3 Code, create a pairing code in T3 Code → Settings → Sharing & access and enter it as
+   the sign-in code.
+
+The sign-in lasts 30 days and is kept in your Keychain. You can sign out or sign in again
+from NotchFleet's Settings.
+
+NotchFleet doesn't show live agent activity yet. To see each of Peek's looks, choose a
+status from **Preview Peek** in its menu bar menu, or launch it with one:
 
 ```sh
 open dist/NotchFleet.app --args --preview question
 ```
 
-Run `make help` to see every task, including `make test` and `make lint`.
+### Tasks
+
+Run `make help` to see every task, including `make test` and `make lint`. To also run the
+tests that talk to a real T3 Code, point them at it. They never approve anything:
+
+```sh
+T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
+```
 
 ### Project layout
 
 | Path | What's there |
 | --- | --- |
 | `Sources/NotchFleetKit` | Logic with no UI: Peek's looks, notch geometry and what needs you |
+| `Sources/NotchFleetKit/Connection` | Signing in to T3 Code and talking to its MCP server |
 | `Sources/NotchFleet` | The menu bar app: status item, Peek beside the notch and Settings |
+| `Sources/NotchFleet/Onboarding` | The window that connects NotchFleet to T3 Code |
 | `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |
 | `Support` | The app's `Info.plist` and icon |
 | `scripts` | Building the app bundle and drawing the icon |

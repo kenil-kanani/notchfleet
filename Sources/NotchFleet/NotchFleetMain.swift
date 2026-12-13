@@ -20,7 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: AppController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        controller = AppController(arguments: CommandLine.arguments)
+        let controller = AppController(arguments: CommandLine.arguments)
+        self.controller = controller
+        controller.showOnboardingIfNeeded(arguments: CommandLine.arguments)
     }
 
     /// Opening the app again, from Finder or Spotlight, opens Settings. A menu bar app has
