@@ -60,10 +60,13 @@ private final class CardHostingView<Content: View>: NSHostingView<Content> {
 /// Places the card panel, sizes it to the card, and handles its keys.
 @MainActor
 final class NotchCardPanelController {
-    /// How long the card takes to fold back into the notch.
-    private static let foldTime: Duration = .milliseconds(320)
+    /// How long the card takes to fold back into the notch. Matches the fold in
+    /// `NotchCardView`, with a little room to settle.
+    private static let foldTime: Duration = .milliseconds(480)
     /// How long the shape takes to settle after a size change.
     private static let settleTime: Duration = .milliseconds(460)
+    /// Clear room around the card, so the shape's spring can overshoot without being cut.
+    private static let overshootRoom: CGFloat = 12
 
     private let panel = NotchCardPanel()
     private let card: QuestionCard
@@ -96,6 +99,8 @@ final class NotchCardPanelController {
 
     func show() {
         hiding?.cancel()
+        hiding = nil
+        panel.ignoresMouseEvents = false
         if let screen = NSScreen.peekScreen {
             card.anchor = CardAnchor(layout: NotchLayout(screen: screen), screen: screen)
         }
@@ -117,17 +122,21 @@ final class NotchCardPanelController {
         }
     }
 
-    func hide() {
+    /// Waits for the card to fold into the notch, then takes the panel away and calls
+    /// `completion`. Showing again before then cancels both.
+    func hide(then completion: @escaping @MainActor () -> Void = {}) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        // Give the keyboard back before folding away.
+        // Give the keyboard back, and let clicks through to the menu bar while it folds.
         if panel.isKeyWindow { panel.makeFirstResponder(nil) }
+        panel.ignoresMouseEvents = true
         hiding?.cancel()
         hiding = Task { [weak self] in
             try? await Task.sleep(for: Self.foldTime)
             guard !Task.isCancelled, let self else { return }
             panel.orderOut(nil)
             cardSize = .zero
+            completion()
         }
     }
 
@@ -149,8 +158,8 @@ final class NotchCardPanelController {
     private func place(size: CGSize? = nil) {
         let anchor = card.anchor
         let size = size ?? cardSize
-        let width = max(size.width, anchor.notchSize.width).rounded(.up)
-        let height = max(size.height, anchor.notchSize.height).rounded(.up)
+        let width = (max(size.width, anchor.notchSize.width) + Self.overshootRoom * 2).rounded(.up)
+        let height = (max(size.height, anchor.notchSize.height) + Self.overshootRoom).rounded(.up)
         let frame = CGRect(
             x: (anchor.centerX - width / 2).rounded(), y: anchor.top - height, width: width, height: height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }

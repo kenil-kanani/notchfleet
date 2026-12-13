@@ -1,14 +1,17 @@
 import NotchFleetKit
 import SwiftUI
 
-/// The card that grows out of the notch. The black shape springs to the card's size, then
-/// the content fades in. Folding away runs the other way: content first, then the shape.
+/// The card that grows out of the notch. The black shape springs out from the notch to
+/// the card's size, and the content sharpens and fades in as the shape uncovers it. Folding
+/// away runs the other way: the content fades while the shape draws back into the notch.
 ///
 /// It's drawn as the notch itself, grown: pure black with no border or shadow, and top
 /// corners that curve out into the menu bar the way the notch's own corners do.
 struct NotchCardView: View {
     /// How far the top corners curve out into the menu bar.
     static let earRadius: CGFloat = 10
+    /// The notch's own bottom corners, which the card folds back into.
+    static let notchRadius: CGFloat = 10
 
     let card: QuestionCard
     let controller: QuestionCardController
@@ -22,60 +25,113 @@ struct NotchCardView: View {
         return false
     }
 
-    var body: some View {
-        let isVisible = card.phase != .hidden
+    /// Open once the content has its size, so the shape grows straight to it.
+    private var isOpen: Bool { card.isOpen && contentSize != .zero }
+
+    private var outline: Outline {
+        // With Reduce Motion the card fades in and out at its full size instead.
+        guard isOpen || (reduceMotion && contentSize != .zero) else {
+            return Outline(size: card.anchor.notchSize, ear: 0, radius: Self.notchRadius)
+        }
         let ear = Self.earRadius
-        let bodySize = isVisible && contentSize != .zero ? contentSize : card.anchor.notchSize
-        let shapeSize = CGSize(width: bodySize.width + ear * 2, height: bodySize.height)
-        let radius: CGFloat = isPill ? 18 : 24
+        return Outline(
+            size: CGSize(width: contentSize.width + ear * 2, height: contentSize.height),
+            ear: ear,
+            radius: isPill ? 18 : 24
+        )
+    }
 
+    var body: some View {
+        let outline = outline
         ZStack(alignment: .top) {
-            NotchShape(earRadius: ear, bottomRadius: radius)
-                .fill(.black)
-                .frame(width: shapeSize.width, height: shapeSize.height)
+            shape(outline)
+                .opacity(reduceMotion && !isOpen ? 0 : 1)
+                .animation(.easeInOut(duration: 0.2), value: isOpen)
 
-            if isVisible {
+            if card.phase != .hidden {
                 content
-                    .fixedSize()
-                    .onGeometryChange(for: CGSize.self) {
-                        $0.size
-                    } action: { size in
-                        contentSize = size
-                        onResize(CGSize(width: size.width + ear * 2, height: size.height))
-                    }
-                    .transition(
-                        .asymmetric(
-                            insertion: .opacity.animation(.easeOut(duration: 0.18).delay(reduceMotion ? 0 : 0.16)),
-                            removal: .opacity.animation(.easeIn(duration: 0.1))
-                        )
-                    )
+                    .opacity(isOpen ? 1 : 0)
+                    .scaleEffect(isOpen || reduceMotion ? 1 : 0.94, anchor: .top)
+                    .blur(radius: isOpen || reduceMotion ? 0 : 6)
+                    .animation(contentAnimation, value: isOpen)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The content only shows inside the shape, so the shape uncovers it as it grows.
+        .mask(alignment: .top) { shape(outline) }
         .ignoresSafeArea()
-        .animation(
-            reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86),
-            value: shapeSize
-        )
+        .onChange(of: card.phase == .hidden) { _, isHidden in
+            // The next card measures itself afresh before the shape grows.
+            if isHidden { contentSize = .zero }
+        }
         .environment(\.colorScheme, .dark)
     }
 
-    @ViewBuilder private var content: some View {
-        switch card.phase {
-        case .hidden:
-            EmptyView()
-        case .confirmed(let confirmation):
-            ConfirmationPill(confirmation: confirmation, topInset: card.anchor.notchSize.height)
-                .id("pill")
-        default:
-            QuestionCardContent(card: card, controller: controller)
-                .padding(.top, card.anchor.notchSize.height + 8)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
-                .frame(width: 480)
-                .id("card")
-        }
+    private func shape(_ outline: Outline) -> some View {
+        NotchShape(earRadius: outline.ear, bottomRadius: outline.radius)
+            .fill(.black)
+            .frame(width: outline.size.width, height: outline.size.height)
+            .animation(shapeAnimation, value: outline)
     }
+
+    /// Out with a little give, back in without it. Reduce Motion snaps the shape and fades.
+    private var shapeAnimation: Animation? {
+        if reduceMotion { return nil }
+        return isOpen ? .spring(response: 0.42, dampingFraction: 0.8) : .spring(response: 0.34, dampingFraction: 0.94)
+    }
+
+    /// In just behind the shape, out ahead of it.
+    private var contentAnimation: Animation {
+        if reduceMotion { return .easeInOut(duration: 0.2) }
+        return isOpen ? .spring(response: 0.34, dampingFraction: 0.9).delay(0.06) : .easeIn(duration: 0.12)
+    }
+
+    /// The card, or the one-line confirmation. Swapping one for the other cross-fades while
+    /// the shape morphs to the new size. Each measures itself and spans the full width, so
+    /// the one fading out stays put instead of moving with a container that shrinks.
+    private var content: some View {
+        ZStack(alignment: .top) {
+            switch card.phase {
+            case .hidden:
+                EmptyView()
+            case .confirmed(let confirmation):
+                ConfirmationPill(confirmation: confirmation, topInset: card.anchor.notchSize.height)
+                    .fixedSize()
+                    .onGeometryChange(for: CGSize.self, of: \.size) { measure($0, isPill: true) }
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .transition(swap)
+            case let phase:
+                QuestionCardContent(card: card, controller: controller, phase: phase)
+                    .padding(.top, card.anchor.notchSize.height + 8)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+                    .frame(width: 480)
+                    .fixedSize()
+                    .onGeometryChange(for: CGSize.self, of: \.size) { measure($0, isPill: false) }
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .transition(swap)
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: isPill)
+    }
+
+    /// Only the card or pill that's on its way in sets the size, not the one fading out.
+    private func measure(_ size: CGSize, isPill: Bool) {
+        guard isPill == self.isPill, card.phase != .hidden else { return }
+        contentSize = size
+        onResize(CGSize(width: size.width + Self.earRadius * 2, height: size.height))
+    }
+
+    private var swap: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+    }
+}
+
+/// The shape's size and corners, animated together.
+private struct Outline: Equatable {
+    var size: CGSize
+    var ear: CGFloat
+    var radius: CGFloat
 }
 
 /// The notch's outline: top corners that curve outward into the menu bar, straight sides,
@@ -124,14 +180,18 @@ private struct NotchShape: Shape {
 private struct QuestionCardContent: View {
     let card: QuestionCard
     let controller: QuestionCardController
+    /// Given, not read from `card`, so a card fading out keeps showing what it showed.
+    let phase: QuestionCard.Phase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardHeader(header: card.header)
-            switch card.phase {
+            switch phase {
             case .answering, .sending:
                 if let form = card.form, let question = form.current {
-                    QuestionBody(card: card, controller: controller, form: form, question: question)
+                    QuestionBody(
+                        card: card, controller: controller, form: form, question: question,
+                        isSending: phase == .sending)
                 }
             case .notSent(let reason):
                 T3Note(text: reason, color: T3.red, symbol: "exclamationmark.circle")
@@ -230,8 +290,7 @@ private struct QuestionBody: View {
     let controller: QuestionCardController
     let form: QuestionForm
     let question: UserQuestion
-
-    private var isSending: Bool { card.phase == .sending }
+    let isSending: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

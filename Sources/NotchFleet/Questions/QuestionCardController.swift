@@ -56,6 +56,9 @@ final class QuestionCard {
     }
 
     var phase = Phase.hidden
+    /// Whether the notch is grown out to the card. It folds back before `phase` goes to
+    /// `hidden`, so the card keeps its content while it folds away.
+    var isOpen = false
     var header = Header()
     var form: QuestionForm?
     /// Whether the answer field has the keyboard, so option shortcuts need ⌥.
@@ -64,9 +67,10 @@ final class QuestionCard {
     var anchor = CardAnchor.fallback
 
     var isShowingCard: Bool {
+        guard isOpen else { return false }
         switch phase {
-        case .hidden, .confirmed: false
-        default: true
+        case .hidden, .confirmed: return false
+        default: return true
         }
     }
 }
@@ -90,6 +94,8 @@ final class QuestionCardController {
     private var item: AttentionItem?
     /// Requests hidden with Later or opened in T3 Code, until when.
     private var hiddenUntil: [String: Date] = [:]
+    /// Project titles by thread, for headers.
+    private var projects: [String: String] = [:]
     private var work: Task<Void, Never>?
     private var wakeUp: Task<Void, Never>?
 
@@ -122,13 +128,18 @@ final class QuestionCardController {
         if let item {
             // The question went away without an answer from here: it was answered in T3
             // Code or on a phone, or its run ended.
-            if !questions.contains(where: { $0.id == item.id }) {
+            guard !questions.contains(where: { $0.id == item.id }) else { return }
+            if !card.isOpen {
+                // Its card hadn't opened yet, so there's nothing to confirm.
+                work?.cancel()
+                self.item = nil
+            } else {
                 switch card.phase {
                 case .sending, .confirmed: break
                 default: confirm(.answeredElsewhere)
                 }
+                return
             }
-            return
         }
         guard !model.fleet.isPresenting else { return }
         let now = Date.now
@@ -153,7 +164,8 @@ final class QuestionCardController {
     private func show(_ item: AttentionItem) {
         self.item = item
         work?.cancel()
-        card.header = header(for: item)
+        // A card that's folding away keeps its header until it's gone.
+        if !card.isOpen { card.header = header(for: item) }
         card.isTyping = false
         work = Task { [weak self] in
             guard let self else { return }
@@ -163,6 +175,7 @@ final class QuestionCardController {
             } catch {
                 guard !Task.isCancelled, self.item == item else { return }
                 log.error("Reading a question: \(String(describing: error), privacy: .public)")
+                card.header = header(for: item, project: projects[item.threadID])
                 if error.toolFailure?.isAccessTooLow == true {
                     open(.needsAccess(reason: accessReason(thread: source.threads[item.threadID])))
                 } else {
@@ -173,7 +186,7 @@ final class QuestionCardController {
             guard !Task.isCancelled, self.item == item else { return }
             // A question can arrive before the thread list has the thread.
             let thread = source.threads[item.threadID]
-            card.header = header(for: item, project: card.header.project)
+            card.header = header(for: item, project: projects[item.threadID])
             card.form = QuestionForm(request)
             if source.machine?.access.canAnswer(runtimeMode: thread?.runtimeMode) == false {
                 open(.needsAccess(reason: accessReason(thread: thread)))
@@ -182,10 +195,9 @@ final class QuestionCardController {
             }
         }
         Task { [weak self] in
-            guard let self, let project = await source.projectTitle(for: item.threadID), self.item == item else {
-                return
-            }
-            card.header.project = project
+            guard let self, let project = await source.projectTitle(for: item.threadID) else { return }
+            projects[item.threadID] = project
+            if self.item == item, card.isOpen { card.header.project = project }
         }
     }
 
@@ -204,6 +216,7 @@ final class QuestionCardController {
 
     private func open(_ phase: QuestionCard.Phase) {
         card.phase = phase
+        card.isOpen = true
         model.cardStatus = .question
         panel.show()
     }
@@ -264,6 +277,7 @@ final class QuestionCardController {
             guard let self else { return }
             do throws(MCPError) {
                 try await source.answer(item.id, inThread: item.threadID, with: answers)
+                log.info("Sent an answer from the notch")
                 guard self.item == item else { return }
                 confirm(.sent(to: agent))
             } catch {
@@ -291,6 +305,7 @@ final class QuestionCardController {
     private func confirm(_ confirmation: QuestionCard.Confirmation) {
         work?.cancel()
         card.phase = .confirmed(confirmation)
+        card.isOpen = true
         model.cardStatus =
             switch confirmation {
             case .sent: .done
@@ -316,14 +331,19 @@ final class QuestionCardController {
         }
     }
 
+    /// Folds the card back into the notch. It keeps its content while it folds, and lets
+    /// go of it once the panel is gone, unless another card opened meanwhile.
     private func close() {
         work?.cancel()
         item = nil
-        card.form = nil
-        card.phase = .hidden
+        card.isOpen = false
         card.isTyping = false
         model.cardStatus = nil
-        panel.hide()
+        panel.hide { [card] in
+            guard !card.isOpen else { return }
+            card.phase = .hidden
+            card.form = nil
+        }
         update()
     }
 
