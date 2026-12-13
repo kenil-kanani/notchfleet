@@ -19,10 +19,12 @@ final class ConnectionManager {
     @ObservationIgnored private var checker: Task<Void, Never>?
     @ObservationIgnored private var isChecking = false
 
-    init(model: AppModel) {
+    /// - Parameter loadsSavedSignIn: `false` leaves the Keychain alone, for `--preview`, which
+    ///   shows a fixed look and doesn't need T3 Code.
+    init(model: AppModel, loadsSavedSignIn: Bool = true) {
         self.model = model
         fleet = FleetMonitor(model: model)
-        credential = CredentialStore.loadAll().first
+        credential = loadsSavedSignIn ? CredentialStore.loadAll().first : nil
         publish()
         fleet.onTrouble = { [weak self] in
             Task { await self?.check() }

@@ -17,7 +17,7 @@ final class AppController {
         let model = AppModel(preferences: preferences)
         model.previewStatus = LaunchOptions.previewStatus(in: arguments)
 
-        let connections = ConnectionManager(model: model)
+        let connections = ConnectionManager(model: model, loadsSavedSignIn: model.previewStatus == nil)
         let onboarding = OnboardingWindowController(connections: connections, preferences: preferences)
         let settings = SettingsWindowController(preferences: preferences, connections: connections) {
             onboarding.show()
