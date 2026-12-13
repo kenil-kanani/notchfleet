@@ -28,8 +28,9 @@ finish or fail. Contributions that keep it small, fast and reliable are the most
 
 1. Fork the repo and create a branch from `main`, named for the change, like
    `fix/question-card-focus` or `feat/guest-requests`.
-2. Make the change, with tests for any logic you add or change.
-3. Run the checks listed in the pull request template before you push.
+2. Make the change, with tests for any logic you add or change. The README's
+   "Build from source" section shows how to build and run the app.
+3. Run `make test` and `make lint` before you push. `make format` fixes most lint problems.
 4. Commit using [Conventional Commits](https://www.conventionalcommits.org/):
    `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` or `ci:`, with a short summary
    in the imperative ("add", not "added").
@@ -42,7 +43,10 @@ merged, so the pull request title becomes the commit title on `main`.
 
 - Swift 6 with strict concurrency. Keep UI code on the main actor and logic in
   `NotchFleetKit`, where it can be tested without a window.
-- Format with `swift format` using the repo's configuration.
+- Format with `make format`, which runs `swift format` with the repo's configuration.
+- If Xcode is installed but `xcode-select` points at the Command Line Tools, the Makefile
+  finds the macro plugins Swift Testing and SwiftUI need, so `make build` and `make test`
+  still work.
 - Prefer small types with clear names over comments that explain clever code.
 - Write user-facing text in plain, short sentences.
 

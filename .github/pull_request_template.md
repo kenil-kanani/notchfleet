@@ -12,6 +12,6 @@
 
 - [ ] The title follows Conventional Commits (`feat:`, `fix:`, `docs:`, ...)
 - [ ] Tests cover the logic that changed
-- [ ] `swift build`, `swift test` and `swift format lint` pass locally
+- [ ] `make test` and `make lint` pass locally
 - [ ] Talks to T3 Code only through its documented MCP connection
 - [ ] Nothing is drawn under the camera
