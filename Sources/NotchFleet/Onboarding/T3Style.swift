@@ -36,14 +36,17 @@ struct T3ButtonStyle: ButtonStyle {
     }
 
     var kind: Kind
+    /// 28 pt tall with 13 pt text, for cards in the notch. Windows use 32 pt.
+    var isCompact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        T3ButtonBody(kind: kind, isPressed: configuration.isPressed) { configuration.label }
+        T3ButtonBody(kind: kind, isCompact: isCompact, isPressed: configuration.isPressed) { configuration.label }
     }
 }
 
 private struct T3ButtonBody<Label: View>: View {
     let kind: T3ButtonStyle.Kind
+    let isCompact: Bool
     let isPressed: Bool
     @ViewBuilder let label: Label
 
@@ -52,10 +55,10 @@ private struct T3ButtonBody<Label: View>: View {
 
     var body: some View {
         label
-            .font(.system(size: 14, weight: .medium))
+            .font(.system(size: isCompact ? 13 : 14, weight: .medium))
             .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
+            .padding(.horizontal, isCompact ? 10 : 12)
+            .frame(height: isCompact ? 28 : 32)
             .foregroundStyle(foreground)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(background))
             .overlay {

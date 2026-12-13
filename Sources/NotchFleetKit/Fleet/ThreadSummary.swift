@@ -19,6 +19,13 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
     public let waitingForInput: Bool
     public let isSubagent: Bool
     public let updatedAt: Date?
+    public let projectID: String?
+    /// The provider running the thread, like `claudeAgent` or `codex`.
+    public let providerInstanceID: String?
+    /// The model's ID, like `claude-opus-5-5`.
+    public let model: String?
+    /// The thread's access mode, like `full-access`. Answers need a sign-in at this level.
+    public let runtimeMode: String?
 
     public init(
         threadID: String,
@@ -26,7 +33,11 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         status: Status,
         waitingForInput: Bool = false,
         isSubagent: Bool = false,
-        updatedAt: Date? = nil
+        updatedAt: Date? = nil,
+        projectID: String? = nil,
+        providerInstanceID: String? = nil,
+        model: String? = nil,
+        runtimeMode: String? = nil
     ) {
         self.threadID = threadID
         self.title = title
@@ -34,6 +45,10 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         self.waitingForInput = waitingForInput
         self.isSubagent = isSubagent
         self.updatedAt = updatedAt
+        self.projectID = projectID
+        self.providerInstanceID = providerInstanceID
+        self.model = model
+        self.runtimeMode = runtimeMode
     }
 
     /// An agent is busy on it. `waiting` means the agent waits on background work it started,
@@ -50,6 +65,7 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case threadId, title, status, waitingForInput, relationshipToParent, updatedAt
+        case projectId, providerInstanceId, model, runtimeMode
     }
 
     public init(from decoder: any Decoder) throws {
@@ -60,12 +76,33 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         waitingForInput = try container.decodeIfPresent(Bool.self, forKey: .waitingForInput) ?? false
         isSubagent = try container.decodeIfPresent(String.self, forKey: .relationshipToParent) == "subagent"
         updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt).flatMap(ISODate.parse)
+        projectID = try container.decodeIfPresent(String.self, forKey: .projectId)
+        providerInstanceID = try container.decodeIfPresent(String.self, forKey: .providerInstanceId)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        runtimeMode = try container.decodeIfPresent(String.self, forKey: .runtimeMode)
     }
 }
 
 /// What `t3_thread_list` returns.
 public struct ThreadList: Decodable, Sendable {
     public let threads: [ThreadSummary]
+}
+
+/// A project as `t3_project_list` describes it.
+public struct ProjectSummary: Decodable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
+/// What `t3_project_list` returns.
+public struct ProjectList: Decodable, Sendable {
+    public let projects: [ProjectSummary]
+    public let nextCursor: Int?
 }
 
 /// What `t3_pending_request` returns for `list`: the questions waiting in a thread.

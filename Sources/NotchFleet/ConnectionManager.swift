@@ -14,7 +14,8 @@ final class ConnectionManager {
     private(set) var lastCheck: ConnectionCheck?
 
     @ObservationIgnored private let model: AppModel
-    @ObservationIgnored private let fleet: FleetMonitor
+    /// Follows the agents on the signed-in machine.
+    @ObservationIgnored let fleet: FleetMonitor
     @ObservationIgnored private var client: MCPClient?
     @ObservationIgnored private var checker: Task<Void, Never>?
     @ObservationIgnored private var isChecking = false

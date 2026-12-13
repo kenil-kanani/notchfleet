@@ -13,6 +13,8 @@ final class AppModel {
     /// A status to show instead of the real one, picked from the Preview Peek menu or
     /// passed with `--preview`.
     var previewStatus: PeekStatus?
+    /// A status that matches the card in the notch, like happy eyes right after an answer.
+    var cardStatus: PeekStatus?
     /// Where Peek sits. `nil` when there's no screen to show it on.
     var layout: NotchLayout?
     var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -23,7 +25,8 @@ final class AppModel {
 
     /// What Peek shows beside the notch, or `nil` when it's hidden.
     var peekStatus: PeekStatus? {
-        previewStatus ?? Peek.status(for: fleet, hovered: false, visibility: preferences.peekVisibility)
+        previewStatus ?? cardStatus
+            ?? Peek.status(for: fleet, hovered: false, visibility: preferences.peekVisibility)
     }
 
     /// What the menu bar icon shows.

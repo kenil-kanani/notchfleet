@@ -22,6 +22,11 @@ final class FleetMonitor {
     private var finishedTimer: Task<Void, Never>?
     /// Waiting threads already asked about pending questions, so they aren't asked every time.
     private var askedAboutQuestions: Set<String> = []
+    /// Active threads from the latest list, by ID.
+    private(set) var threads: [String: ThreadSummary] = [:]
+    /// Project names by ID, read once and again when a new project shows up.
+    private var projectTitles: [String: String] = [:]
+    private var projectsReadAt: Date?
     private var wakeObserver: (any NSObjectProtocol)?
 
     /// Called when T3 Code stops answering or refuses the sign-in, so the connection is checked.
@@ -67,6 +72,9 @@ final class FleetMonitor {
         credential = nil
         client = nil
         askedAboutQuestions = []
+        threads = [:]
+        projectTitles = [:]
+        projectsReadAt = nil
         tracker.reset()
         model.fleet.unseenResult = nil
         publish()
@@ -181,9 +189,60 @@ final class FleetMonitor {
         }
         guard !Task.isCancelled else { return Self.quietRefresh }
 
+        threads = Dictionary(list.threads.map { ($0.threadID, $0) }, uniquingKeysWith: { _, last in last })
         tracker.apply(list.threads, pendingQuestions: pendingQuestions, takenAt: takenAt)
         publish()
         return tracker.runningThreads > 0 || !tracker.attention.isEmpty ? Self.busyRefresh : Self.quietRefresh
+    }
+
+    // MARK: Questions
+
+    /// The machine this monitor follows.
+    var machine: T3Credential? { credential }
+
+    /// Reads a waiting question's text and options.
+    func readQuestion(_ requestID: String, inThread threadID: String) async throws(MCPError) -> QuestionRequest {
+        guard let client else { throw .unreachable }
+        return try await client.callTool(
+            "t3_pending_request",
+            arguments: ["action": .string("read"), "threadId": .string(threadID), "requestId": .string(requestID)]
+        )
+    }
+
+    /// Sends answers. Returns once T3 Code has taken them.
+    func answer(_ requestID: String, inThread threadID: String, with answers: JSONValue) async throws(MCPError) {
+        guard let client else { throw .unreachable }
+        let _: JSONValue = try await client.callTool(
+            "t3_pending_request",
+            arguments: [
+                "action": .string("respond"), "threadId": .string(threadID), "requestId": .string(requestID),
+                "answers": answers,
+            ]
+        )
+        // T3 Code took it, so the question is over even before its event arrives.
+        tracker.resolve(requestID)
+        publish()
+        refreshSoon()
+    }
+
+    /// The thread's project name, reading the project list if this project is new.
+    func projectTitle(for threadID: String) async -> String? {
+        guard let projectID = threads[threadID]?.projectID else { return nil }
+        if let title = projectTitles[projectID] { return title }
+        // Read at most once a minute, so a project that's gone isn't asked about forever.
+        if let projectsReadAt, Date.now.timeIntervalSince(projectsReadAt) < 60 { return nil }
+        guard let client else { return nil }
+        projectsReadAt = .now
+        var cursor: Int? = 0
+        while let current = cursor {
+            guard
+                let page: ProjectList = try? await client.callTool(
+                    "t3_project_list", arguments: ["cursor": .number(Double(current)), "limit": .number(100)])
+            else { break }
+            for project in page.projects { projectTitles[project.id] = project.title }
+            cursor = page.nextCursor.flatMap { $0 > current ? $0 : nil }
+        }
+        return projectTitles[projectID]
     }
 
     // MARK: Output

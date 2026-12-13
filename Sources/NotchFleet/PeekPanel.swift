@@ -12,8 +12,9 @@ final class PeekPanel: NSPanel {
             defer: false
         )
         isFloatingPanel = true
-        // Above the menu bar, so Peek can sit in it.
-        level = .statusBar
+        // Above the menu bar, so Peek can sit in it, and above cards in the notch, so its
+        // eyes show in their top strip.
+        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false

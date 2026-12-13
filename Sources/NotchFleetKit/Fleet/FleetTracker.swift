@@ -98,6 +98,11 @@ public struct FleetTracker: Sendable {
         return nil
     }
 
+    /// Removes a request NotchFleet answered itself, before T3 Code's event arrives.
+    public mutating func resolve(_ requestID: String) {
+        remove(id: requestID)
+    }
+
     /// Forgets guest requests, for when their events may have been missed.
     public mutating func forgetGuestRequests() {
         for item in attention.items where item.kind == .guestRequest { remove(id: item.id) }
