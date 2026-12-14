@@ -7,6 +7,8 @@ enum AppMenu {
     struct Actions {
         let showWindow: @MainActor (WindowPane?) -> Void
         let checkForUpdates: (@MainActor () -> Void)?
+        /// Quits, after asking if quitting would stop Peek and the cards by surprise.
+        let quit: @MainActor () -> Void
     }
 
     static func make(_ actions: Actions) -> NSMenu {
@@ -37,7 +39,7 @@ enum AppMenu {
         menu.addItem(hideOthers)
         menu.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Quit NotchFleet", #selector(NSApplication.terminate(_:)), "q"))
+        menu.addItem(ActionMenuItem(title: "Quit NotchFleet", keyEquivalent: "q") { actions.quit() })
         return menu
     }
 

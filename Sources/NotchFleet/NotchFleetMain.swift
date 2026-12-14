@@ -32,6 +32,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        controller?.shouldTerminate(quitFromDock: Self.quitComesFromDock) ?? .terminateNow
+    }
+
+    /// Whether the Dock tile's Quit sent this quit. macOS logging out, Sparkle installing an
+    /// update and Homebrew send the same Apple event from other processes.
+    private static var quitComesFromDock: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+            event.eventClass == kCoreEventClass, event.eventID == kAEQuitApplication,
+            let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        else { return false }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock"
+    }
+
     /// Whether macOS opened NotchFleet as a login item, so it starts quietly in the notch.
     private static var launchedAtLogin: Bool {
         guard let event = NSAppleEventManager.shared().currentAppleEvent,

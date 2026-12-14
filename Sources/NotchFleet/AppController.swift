@@ -12,6 +12,8 @@ final class AppController {
     private let questions: NotchCardController
     private let updater: Updater
     private var observers: [any NSObjectProtocol] = []
+    /// Set while the app menu's Quit, or ⌘Q, is quitting, so `shouldTerminate` asks first.
+    private var isQuittingFromMenu = false
 
     init(arguments: [String]) {
         let preferences = Preferences()
@@ -51,7 +53,11 @@ final class AppController {
             checkForUpdates = { updater.checkForUpdates() }
         }
         NSApp.mainMenu = AppMenu.make(
-            AppMenu.Actions(showWindow: { pane in window.show(pane: pane) }, checkForUpdates: checkForUpdates))
+            AppMenu.Actions(
+                showWindow: { pane in window.show(pane: pane) },
+                checkForUpdates: checkForUpdates,
+                quit: { [weak self] in self?.quitFromMenu() }
+            ))
         #if DEBUG
             sample?.start()
             if sample != nil, arguments.contains("--autoplay") { questions.autoplay() }
@@ -85,7 +91,10 @@ final class AppController {
                 return onboarding.show(sample: arguments[flag + 1])
             }
             if let pane = WindowPane.launchOption(in: arguments) {
-                return window.show(pane: pane)
+                window.show(pane: pane)
+                // Shows the quit confirmation, as ⌘Q would.
+                if arguments.contains("--quit") { Task { @MainActor in self.quitFromMenu() } }
+                return
             }
         #endif
         guard model.previewStatus == nil, !connections.staysConnected else { return }
@@ -103,6 +112,56 @@ final class AppController {
         } else {
             window.show()
         }
+    }
+
+    /// Whether NotchFleet may quit now. ⌘Q and the Dock's Quit ask first, because quitting
+    /// stops Peek and the cards too. Nothing else asks, so logging out, installing an update
+    /// and Homebrew never wait on a dialog.
+    func shouldTerminate(quitFromDock: Bool) -> NSApplication.TerminateReply {
+        let source: QuitConfirmation.Source = isQuittingFromMenu ? .appMenu : quitFromDock ? .dock : .other
+        guard QuitConfirmation.shouldAsk(source: source, asksBeforeQuitting: model.preferences.asksBeforeQuitting)
+        else { return .terminateNow }
+        switch askBeforeQuitting() {
+        case .quit:
+            return .terminateNow
+        case .closeWindow:
+            window.window?.close()
+            onboarding.close()
+            return .terminateCancel
+        case .cancel:
+            return .terminateCancel
+        }
+    }
+
+    private func quitFromMenu() {
+        isQuittingFromMenu = true
+        defer { isQuittingFromMenu = false }
+        NSApp.terminate(nil)
+    }
+
+    private func askBeforeQuitting() -> QuitConfirmation.Choice {
+        let alert = NSAlert()
+        alert.messageText = "Quit NotchFleet?"
+        alert.informativeText =
+            "Peek and the notch cards stop until you open NotchFleet again. To keep them running, close the window instead."
+        // Return closes the window, the choice that keeps NotchFleet working. Escape cancels.
+        alert.addButton(withTitle: "Close Window")
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don't ask again"
+        NSApp.activate()
+        let choice: QuitConfirmation.Choice =
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: .closeWindow
+            case .alertSecondButtonReturn: .quit
+            default: .cancel
+            }
+        let dontAskAgain = alert.suppressionButton?.state == .on
+        if QuitConfirmation.stopsAsking(after: choice, dontAskAgain: dontAskAgain) {
+            model.preferences.asksBeforeQuitting = false
+        }
+        return choice
     }
 
     /// NotchFleet sits in the Dock, with its menus in the menu bar, only while one of its

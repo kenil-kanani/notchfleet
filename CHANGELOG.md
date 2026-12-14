@@ -11,6 +11,12 @@ in-app update window show.
   the second. Checks still go only to GitHub, once a day, and share only the app's version.
   Turn them off under **General → Updates**. If you already answered, your choice stays.
 
+### Added
+
+- **⌘Q** and the Dock's **Quit** ask first, since quitting stops Peek and the notch cards
+  too. **Close Window** keeps them running. Turn the question off with **Don't ask again**
+  or under **General → Ask before quitting**. Logging out, updates and Homebrew never ask.
+
 ## 0.2.0 - 2026-12-14
 
 ### Changed

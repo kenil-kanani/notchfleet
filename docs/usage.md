@@ -7,8 +7,12 @@ How NotchFleet connects to T3 Code, what Peek shows, and how each card works. Fo
 NotchFleet has no menu bar icon. Peek and the cards live in the notch, and everything else
 is in NotchFleet's window: open NotchFleet from Applications, Spotlight or Launchpad, even
 while it's running. The window shows what's going on, your T3 Code sign-in, Peek's settings
-and updates. While it's open, NotchFleet sits in the Dock with its menus in the menu bar, so
-**⌘Q** quits it. You can also quit from **General → Quit NotchFleet**.
+and updates. While it's open, NotchFleet sits in the Dock with its menus in the menu bar.
+
+Closing the window, with **⌘W** or its close button, keeps Peek and the cards running.
+Quitting stops them until you open NotchFleet again, so **⌘Q** and the Dock's **Quit** ask
+first. **Close Window** keeps NotchFleet running. **Don't ask again**, or **General → Ask
+before quitting**, turns the question off. **General → Quit NotchFleet** quits right away.
 
 ## Connecting to T3 Code
 
