@@ -1,219 +1,118 @@
-# NotchFleet
+<div align="center">
 
-![NotchFleet: answer your T3 Code agents from the MacBook notch](.github/assets/banner.png)
+<img src=".github/assets/banner.png" alt="NotchFleet: answer your T3 Code agents from the MacBook notch" width="100%" />
 
-Answer your T3 Code agents from the MacBook notch, so they never sit waiting on you.
+**When a T3 Code agent needs you, it shows up in the notch. Answer it there and keep working.**
 
-When an agent asks a question, NotchFleet opens in the notch so you can answer it right
-there. Approvals and other requests open the exact thread in T3 Code. Finished and failed
-runs show up as one quiet card. A small character called Peek lives beside the notch and
-lets you know when something needs you.
+<p>
+  <a href="https://notchfleet.app/download"><img src="https://img.shields.io/badge/Download%20for%20macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
+  <a href="#1-install"><img src="https://img.shields.io/badge/brew%20install-FBB040?style=for-the-badge&logo=homebrew&logoColor=black" alt="Install with Homebrew" /></a>
+  <a href="https://notchfleet.app"><img src="https://img.shields.io/badge/notchfleet.app-1E90FF?style=for-the-badge&logo=safari&logoColor=white" alt="Website" /></a>
+  <a href="https://github.com/kenil-kanani/notchfleet/releases/latest"><img src="https://img.shields.io/github/v/release/kenil-kanani/notchfleet?style=for-the-badge&label=release&color=000000" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/MIT%20License-3DA639?style=for-the-badge" alt="MIT License" /></a>
+</p>
 
-NotchFleet is unofficial and not affiliated with T3 Tools, Inc. It talks to T3 Code only
-through T3 Code's documented MCP connection.
+<sub>Unofficial. Not affiliated with T3 Tools, Inc.</sub>
 
-[Website](https://notchfleet.app) · [Download](https://notchfleet.app/download) ·
-[Releases](https://github.com/kenil-kanani/notchfleet/releases) · [Changelog](CHANGELOG.md)
+</div>
 
-If NotchFleet saves you a trip back to T3 Code, ⭐ star this repo. It's how other T3 Code
-users find it.
+Agents in T3 Code stop and wait when they have a question, and you only find out when you switch back. With NotchFleet, the question grows out of the notch in T3 Code's own layout, and you answer it right there. Approvals and other requests open the exact thread in T3 Code. Finished and failed runs show up as one quiet card.
 
-## Install
+Peek, a pair of eyes beside the notch, shows how your agents are doing at a glance: busy, waiting on you, done, or stuck. NotchFleet talks to T3 Code only through its documented MCP connection, signs in on T3 Code's own approval page, and has no account, no analytics and no server of its own.
 
-NotchFleet needs macOS 14 or later and [T3 Code](https://t3.codes). On a Mac without a
-notch, Peek hangs from the top center of the screen instead.
+## Demo
 
-**Homebrew**
+<img src=".github/assets/demo.gif" alt="An approval card opens from the notch and is put off with Later, a question is answered and sent, a guest message waits, and a finished run counts down and folds back into the notch." width="100%" />
+
+<sub>Recorded from the live demo on [notchfleet.app](https://notchfleet.app), which is built from the app's own shapes, springs and sample threads.</sub>
+
+## Quick Start
+
+NotchFleet runs on macOS 14 or later and works with [T3 Code](https://t3.codes). On a Mac without a notch, Peek hangs from the top center of the screen.
+
+### 1. Install
+
+Pick whichever fits your flow.
+
+**1.1 Download the app**
+
+<a href="https://notchfleet.app/download"><img src="https://img.shields.io/badge/⬇%20Download-NotchFleet.dmg-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download NotchFleet.dmg" /></a>
+
+Open the disk image and drag NotchFleet to Applications. It runs on Apple silicon and Intel, is signed with a Developer ID, and is notarized by Apple.
+
+**1.2 Install with Homebrew**
 
 ```sh
 brew install --cask kenil-kanani/tap/notchfleet
 ```
 
-**Download**
+**1.3 Let your agent set it up**
 
-Get [NotchFleet.dmg](https://notchfleet.app/download), open it, and drag NotchFleet to
-Applications. The app is signed with a Developer ID and notarized by Apple.
+Paste this into a T3 Code thread:
 
-The first time it opens, NotchFleet walks you through connecting to T3 Code.
+```
+Install NotchFleet for me: https://github.com/kenil-kanani/notchfleet
 
-NotchFleet has no menu bar icon. Peek and the cards live in the notch, and everything else
-is in NotchFleet's window: open NotchFleet from Applications, Spotlight or Launchpad, even
-while it's running. The window shows what's going on, your T3 Code sign-in, Peek's settings
-and updates. While it's open, NotchFleet sits in the Dock with its menus in the menu bar, so
-**⌘Q** quits it. You can also quit from **General → Quit NotchFleet**.
+Run `brew install --cask kenil-kanani/tap/notchfleet`, then open NotchFleet.
+If Homebrew isn't installed, download https://notchfleet.app/download instead
+and copy NotchFleet from the disk image to /Applications.
+```
 
-### Updates
+However you install it, NotchFleet can keep itself up to date. It asks before it checks, every update is signed, and it refuses one that isn't.
 
-NotchFleet updates itself with [Sparkle](https://sparkle-project.org). After the first
-launch it asks whether to check for updates automatically. Checks go to this repo's GitHub
-Releases once a day and share only NotchFleet's version. You can change this, or
-check right away, under **General → Updates** in NotchFleet's window, or choose
-**NotchFleet → Check for Updates…** while the window is open. When a new version is out,
-Sparkle opens its update window. Every update is signed, and NotchFleet refuses one that
-isn't.
+### 2. Connect to T3 Code
 
-Homebrew installs update the same way, so `brew upgrade` leaves NotchFleet alone.
+The first time it opens, NotchFleet walks you through signing in, the same way any MCP app does:
 
-### Privacy
-
-NotchFleet has no account, no analytics and no server of its own. It talks to T3 Code and,
-for updates, to GitHub. Your T3 Code sign-in stays in your Keychain. See the
-[privacy policy](https://notchfleet.app/privacy-policy).
-
-## Using NotchFleet
-
-### Connecting to T3 Code
-
-NotchFleet signs in through T3 Code's own approval page, the same way any MCP app does.
-
-1. Open T3 Code. NotchFleet looks for it at `localhost:3773`, or you can enter another
-   machine's address.
+1. Open T3 Code. NotchFleet finds it at `localhost:3773`, or you can enter another machine's address.
 2. Pick what NotchFleet may do, then click **Continue in browser**.
-3. On T3 Code's page, choose the same level and approve. If that browser isn't signed in to
-   T3 Code, create a pairing code in T3 Code → Settings → Sharing & access and enter it as
-   the sign-in code.
+3. On T3 Code's page, choose the same level and approve.
 
-The sign-in lasts 30 days and is kept in your Keychain. You can sign out or sign in again
-in the **T3 Code** pane of NotchFleet's window.
+### 3. Try your first question
 
-### What Peek shows
+Paste this into any T3 Code thread:
 
-Once connected, Peek follows your agents live:
-
-- **Working**: open eyes that look around while any main thread runs.
-- **Question**: wide lavender eyes when an agent asks you something.
-- **Approval**: round amber eyes when an agent waits on an approval, a secret or another
-  step in T3 Code.
-- **Guest request**: a glance to the side when a guest on a shared thread asks for something.
-- **Done**: happy eyes for a few seconds when a run finishes.
-- **Failed**: a wince that stays until you've looked, on the failure card or in NotchFleet's
-  window.
-
-Subagents are left out. NotchFleet hears about changes through T3 Code's MCP events as
-they happen, and reads the thread list every few seconds to stay in step.
-
-To see each of Peek's looks without waiting for an agent, pick one under **Peek → Preview**
-in NotchFleet's window, or launch NotchFleet with one:
-
-```sh
-open dist/NotchFleet.app --args --preview question
+```
+Before you go on, ask me to pick one of three names for this project.
 ```
 
-A launch with `--preview` doesn't connect to T3 Code, so it never asks for Keychain access.
+A card grows out of the notch. Click the name you like and **Submit answer**, and the agent carries on while you stay where you were.
 
-### Answering questions
+## Highlights
 
-When an agent asks a question, a card grows out of the notch with T3 Code's own question
-layout: options with descriptions, a field for your own answer, and paging when one request
-holds several questions.
+| Feature | What it does |
+|---|---|
+| **Answer without switching windows** | Questions open in the notch with T3 Code's own layout: options with descriptions, a field for your own answer, and pages when one request holds several questions. Pick with **1**–**9**, send with **Return**. The card never takes the keyboard until you click it, and **Later** hides it for 5 minutes. |
+| **Peek shows how your agents are doing** | Open eyes that look around while agents work, wide eyes for a question, round amber eyes for an approval, a glance for a guest, happy eyes when a run finishes, and a wince that stays until you've looked at a failure. |
+| **Requests go straight to the right thread** | Approvals, secrets, machine links and guest messages show what's waiting, and **Open in T3 Code** jumps to the exact thread. Secrets and pairing codes are never typed into NotchFleet. |
+| **Finished and failed runs, quietly** | A finished run shows the agent's last message and how long it ran, then folds away. A failed run says why it stopped, and Peek keeps wincing until you've looked. |
+| **Built on T3 Code's documented MCP** | NotchFleet signs in on T3 Code's approval page at the access level you choose, hears about changes as they happen, and never reads T3 Code's private files. |
+| **Private by design** | No account, no analytics and no server of its own. Your sign-in stays in the macOS Keychain, and update checks share only NotchFleet's version. |
 
-- Click an option or press **1**–**9**, then **Submit answer**. While you type your own
-  answer, the shortcuts are **⌥1**–**⌥9**.
-- **Return** goes to the next question or sends. **Esc** stops typing, then hides the card.
-- The card never takes the keyboard when it appears. Typing starts only after you click it.
-- **Later** hides the card for 5 minutes. **Show What's Waiting** in NotchFleet's window
-  brings it back.
-- An answer counts as sent only when T3 Code takes it. If it can't be sent, the card keeps
-  your answer and offers **Retry**.
-- If you answer in T3 Code or on your phone first, the card closes by itself.
+## What happens where
 
-T3 Code takes answers only from apps signed in at the thread's access level or higher. When
-NotchFleet's sign-in is below it, the card says so and opens the thread in T3 Code instead.
+NotchFleet answers what T3 Code lets outside apps answer, and hands everything else to T3 Code.
 
-### Approvals and other requests
+| When an agent… | In the notch | In T3 Code |
+|---|:---:|:---:|
+| Asks a question | ✓ Answer it | ✓ |
+| Wants approval for a command or a change | Shows what and why | ✓ Approve |
+| Needs a secret or a machine link | Shows what's asked for | ✓ Enter it |
+| Gets a message from a guest | Shows who sent it | ✓ Send or dismiss it |
+| Finishes or fails a run | ✓ One quiet card | ✓ |
 
-Approvals, secrets, machine links and guest messages are finished in T3 Code. Their cards
-show what's waiting, and **Open in T3 Code** takes you to the thread.
+## Docs
 
-- An approval card shows the command the agent wants to run, or the kind of change it wants
-  to make and why.
-- A request for a secret or a machine link names what's asked for. Secrets and pairing codes
-  are never typed into NotchFleet.
-- A guest message card says who sent it. T3 Code doesn't share the message outside the app,
-  so you read it and send or dismiss it there.
-- If you finish a request in T3 Code first, the card says so and folds away.
-
-When several things wait, the cards come one at a time in the order they arrived.
-
-### Finished and failed runs
-
-When a main thread's run ends by itself, a short card says so once nothing else needs you.
-
-- A finished run shows the agent's last message and how long it ran. It leaves after 4
-  seconds, and clicking it opens the thread.
-- A failed run says why it stopped, like a provider error or a usage limit, with **Open in
-  T3 Code**. It stays 8 seconds, and Peek keeps wincing until you've looked.
-- Pointing at a result keeps it on screen. **Esc** dismisses it.
-- Runs you stop yourself, and subagents, don't get a card.
-
-## Build from source
-
-You need macOS 14 or later and Xcode 27 or later.
-
-```sh
-git clone https://github.com/kenil-kanani/notchfleet.git
-cd notchfleet
-make run
-```
-
-`make run` builds `dist/NotchFleet.app` and opens it. Builds from source don't update
-themselves; only releases do.
-
-### Sample cards
-
-Debug builds can show made-up cards without T3 Code:
-
-```sh
-CONFIGURATION=debug make app
-open dist/NotchFleet.app --args --card paged
-```
-
-| Samples | What they show |
-| --- | --- |
-| `single`, `multi`, `paged`, `typed` | Questions with one or more choices, several pages, or your own answer |
-| `access`, `unsent`, `unreadable`, `elsewhere` | A sign-in below the thread's access, an answer that wasn't sent, a question that can't be read, and one answered in T3 Code |
-| `command`, `files`, `app` | Approvals for a command, a file change and an app's access |
-| `secret`, `link`, `waiting`, `guest` | A secret, a machine link, a wait with nothing to read, and a guest message |
-| `handled` | An approval finished in T3 Code |
-| `finished`, `failed`, `limit` | A finished run, a failed one, and one stopped by a usage limit |
-| `queue` | An approval, a question, a guest message and a finished run, one after another |
-
-Add `--autoplay` to step through a sample by itself.
-
-### Tasks
-
-Run `make help` to see every task, including `make test` and `make lint`. To also run the
-tests that talk to a real T3 Code, point them at it. They never approve anything:
-
-```sh
-T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
-```
-
-### Project layout
-
-| Path | What's there |
-| --- | --- |
-| `Sources/NotchFleetKit` | Logic with no UI: Peek's looks, notch geometry and what needs you |
-| `Sources/NotchFleetKit/Connection` | Signing in to T3 Code and talking to its MCP server, events included |
-| `Sources/NotchFleetKit/Fleet` | Threads and events, and what they mean for Peek |
-| `Sources/NotchFleet` | The app: Peek beside the notch, the cards, onboarding and the window |
-| `Sources/NotchFleet/Onboarding` | The window that connects NotchFleet to T3 Code |
-| `Sources/NotchFleet/Cards` | The cards that grow out of the notch, for requests and results |
-| `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |
-| `Support` | The app's `Info.plist` and icon |
-| `scripts` | Building the app bundle, making releases and drawing the icon |
-
-### Releasing
-
-`make release VERSION=x.y.z` builds, signs, notarizes and publishes a release, then updates
-the Homebrew cask. [RELEASING.md](RELEASING.md) covers the one-time setup.
+- [Using NotchFleet](docs/usage.md): connecting, Peek's looks, answering questions, requests, results, updates and privacy
+- [Building NotchFleet](docs/development.md): building from source, sample cards, tests, project layout and releases
+- [Changelog](CHANGELOG.md) and [privacy policy](https://notchfleet.app/privacy-policy)
 
 ## Contributing
 
-Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) first, and
-follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, see the
-[security policy](SECURITY.md).
+Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md). [Report a problem](https://github.com/kenil-kanani/notchfleet/issues/new/choose) in the issues, and send security problems through the [security policy](SECURITY.md) instead.
+
+If NotchFleet saves you a trip back to T3 Code, ⭐ star this repo. It's how other T3 Code users find it.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). NotchFleet is unofficial and not affiliated with T3 Tools, Inc. T3 Code is a product of T3 Tools, Inc.
