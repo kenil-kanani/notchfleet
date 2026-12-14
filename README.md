@@ -74,7 +74,7 @@ holds several questions.
   answer, the shortcuts are **⌥1**–**⌥9**.
 - **Return** goes to the next question or sends. **Esc** stops typing, then hides the card.
 - The card never takes the keyboard when it appears. Typing starts only after you click it.
-- **Later** hides the card for 5 minutes. **Show Question** in the menu brings it back.
+- **Later** hides the card for 5 minutes. **Show What's Waiting** in the menu brings it back.
 - An answer counts as sent only when T3 Code takes it. If it can't be sent, the card keeps
   your answer and offers **Retry**.
 - If you answer in T3 Code or on your phone first, the card closes by itself.
@@ -82,13 +82,40 @@ holds several questions.
 T3 Code takes answers only from apps signed in at the thread's access level or higher. When
 NotchFleet's sign-in is below it, the card says so and opens the thread in T3 Code instead.
 
-Debug builds can show a made-up question without T3 Code. The samples are `single`, `multi`,
-`paged`, `typed`, `access`, `unsent`, `unreadable` and `elsewhere`:
+### Approvals and other requests
+
+Approvals, secrets, machine links and guest messages are finished in T3 Code. Their cards
+show what's waiting, and **Open in T3 Code** takes you to the thread.
+
+- An approval card shows the command the agent wants to run, or the kind of change it wants
+  to make and why.
+- A request for a secret or a machine link names what's asked for. Secrets and pairing codes
+  are never typed into NotchFleet.
+- A guest message card says who sent it. T3 Code doesn't share the message outside the app,
+  so you read it and send or dismiss it there.
+- If you finish a request in T3 Code first, the card says so and folds away.
+
+When several things wait, the cards come one at a time in the order they arrived.
+
+### Sample cards
+
+Debug builds can show made-up cards without T3 Code:
 
 ```sh
 CONFIGURATION=debug make app
-open dist/NotchFleet.app --args --question paged
+open dist/NotchFleet.app --args --card paged
 ```
+
+| Samples | What they show |
+| --- | --- |
+| `single`, `multi`, `paged`, `typed` | Questions with one or more choices, several pages, or your own answer |
+| `access`, `unsent`, `unreadable`, `elsewhere` | A sign-in below the thread's access, an answer that wasn't sent, a question that can't be read, and one answered in T3 Code |
+| `command`, `files`, `app` | Approvals for a command, a file change and an app's access |
+| `secret`, `link`, `waiting`, `guest` | A secret, a machine link, a wait with nothing to read, and a guest message |
+| `handled` | An approval finished in T3 Code |
+| `queue` | An approval, a question and a guest message, one after another |
+
+Add `--autoplay` to step through a sample by itself.
 
 ### Tasks
 
@@ -108,7 +135,7 @@ T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
 | `Sources/NotchFleetKit/Fleet` | Threads and events, and what they mean for Peek |
 | `Sources/NotchFleet` | The menu bar app: status item, Peek beside the notch and Settings |
 | `Sources/NotchFleet/Onboarding` | The window that connects NotchFleet to T3 Code |
-| `Sources/NotchFleet/Questions` | The question card that grows out of the notch |
+| `Sources/NotchFleet/Cards` | The cards that grow out of the notch, for questions and other requests |
 | `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |
 | `Support` | The app's `Info.plist` and icon |
 | `scripts` | Building the app bundle and drawing the icon |

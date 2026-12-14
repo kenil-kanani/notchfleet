@@ -189,6 +189,22 @@ struct ThreadEventTests {
             ).kind == .guestRequestResolved(messageID: "g-1"))
     }
 
+    @Test func readsWhoAsked() throws {
+        let guestEnvelope = envelope.replacingOccurrences(
+            of: #""actor":{"type":"agent"}"#, with: #""actor":{"type":"guest","id":"s","label":" Maya "}"#)
+        let guest = try decode(
+            #"{\#(guestEnvelope),"type":"thread.guest_request","shareId":"s","guestMessageId":"g-1"}"#)
+        #expect(guest.actorName == "Maya")
+        // A guest who gave no name, and an agent, have none.
+        let unnamed = envelope.replacingOccurrences(
+            of: #""actor":{"type":"agent"}"#, with: #""actor":{"type":"guest"}"#)
+        #expect(
+            try decode(#"{\#(unnamed),"type":"thread.guest_request","shareId":"s","guestMessageId":"g-1"}"#).actorName
+                == nil)
+        #expect(
+            try decode(#"{\#(envelope),"type":"thread.run_settled","runId":"r","outcome":"failed"}"#).actorName == nil)
+    }
+
     @Test func skipsOtherEvents() {
         #expect(throws: DecodingError.self) {
             try decode(#"{\#(envelope),"type":"pr.watch_wake","outcome":"updated"}"#)

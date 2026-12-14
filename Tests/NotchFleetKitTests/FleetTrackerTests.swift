@@ -88,13 +88,23 @@ struct FleetTrackerTests {
     @Test func aWaitWithNoEventStillNeedsYou() {
         var tracker = FleetTracker()
         tracker.apply([ThreadSummary(threadID: "t-1", status: .running, waitingForInput: true)], takenAt: start)
-        #expect(tracker.attention.current?.kind == .approval)
+        #expect(tracker.attention.current?.kind == .wait)
+        #expect(tracker.attention.current?.kind.peekStatus == .approval)
         #expect(!tracker.hasRequests(inThread: "t-1"))
 
         // The question event explains it, so the wait gives way.
         tracker.apply(event(.needsInput(requestID: "r-1", input: .userInput)), at: start)
         #expect(tracker.attention.items.map(\.id) == ["r-1"])
         #expect(tracker.hasRequests(inThread: "t-1"))
+    }
+
+    @Test func aGuestRequestKeepsTheGuestsName() {
+        var tracker = FleetTracker()
+        let guest = ThreadEvent(
+            id: "m-1", threadID: "t-1", occurredAt: start, actorName: "Maya", kind: .guestRequest(messageID: "g-1"))
+        tracker.apply(guest, at: start)
+        #expect(tracker.attention.current?.askedBy == "Maya")
+        #expect(tracker.attention.current?.kind == .guestRequest)
     }
 
     @Test func pendingQuestionsFromTheListAreQuestions() {

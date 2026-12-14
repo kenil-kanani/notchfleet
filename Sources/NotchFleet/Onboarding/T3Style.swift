@@ -18,6 +18,8 @@ enum T3 {
     static let indigo = Color(hex: 0xA5B4FC)
     static let blue = Color(hex: 0x60A5FA)
     static let red = Color(hex: 0xF87171)
+    /// Guest requests.
+    static let pink = Color(hex: 0xF0ABFC)
 }
 
 extension Color {
