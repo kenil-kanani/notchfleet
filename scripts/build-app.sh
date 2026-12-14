@@ -21,7 +21,8 @@ build_number="${BUILD_NUMBER:-1}"
 app="dist/NotchFleet.app"
 
 # Sparkle checks this feed and trusts only updates signed with the matching private key,
-# which stays in the maintainer's Keychain. See RELEASING.md.
+# which stays in the maintainer's Keychain. See RELEASING.md. Update checks start on, so
+# Sparkle doesn't ask about them; General → Updates turns them off, and that choice wins.
 feed_url="https://github.com/kenil-kanani/notchfleet/releases/latest/download/appcast.xml"
 public_ed_key="def8KKKNh+7K0miHcRGJmakMGb9R/jkz2+w80urseQY="
 
@@ -52,6 +53,7 @@ if [[ "${UPDATES:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy \
         -c "Add :SUFeedURL string $feed_url" \
         -c "Add :SUPublicEDKey string $public_ed_key" \
+        -c "Add :SUEnableAutomaticChecks bool true" \
         "$plist"
 fi
 plutil -lint -s "$plist"

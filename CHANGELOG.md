@@ -3,6 +3,14 @@
 Every release's notes. The section for a version is also what the GitHub release and the
 in-app update window show.
 
+## Unreleased
+
+### Changed
+
+- New installs check for updates automatically from the first launch, instead of asking on
+  the second. Checks still go only to GitHub, once a day, and share only the app's version.
+  Turn them off under **General → Updates**. If you already answered, your choice stays.
+
 ## 0.2.0 - 2026-12-14
 
 ### Changed

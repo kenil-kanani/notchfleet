@@ -8,7 +8,8 @@ import Sparkle
 /// Builds without a feed URL in Info.plist, like `make app` and debug builds, have no updater.
 /// Only `make release` adds the feed, so a development build never offers to replace itself.
 ///
-/// Sparkle asks people before it checks by itself, and only GitHub is contacted when it does.
+/// Checks start on, once a day, and only GitHub is contacted. Turning them off in the General
+/// pane is saved in the app's preferences and wins over that default.
 /// NotchFleet has no menu bar icon and stays out of the Dock with its window closed, so
 /// Sparkle shows a scheduled update the way it does for background apps: its update window
 /// opens behind your other windows, or in front right after NotchFleet starts. Until you deal

@@ -58,7 +58,7 @@ If Homebrew isn't installed, download https://notchfleet.app/download instead
 and copy NotchFleet from the disk image to /Applications.
 ```
 
-However you install it, NotchFleet can keep itself up to date. It asks before it checks, every update is signed, and it refuses one that isn't.
+However you install it, NotchFleet keeps itself up to date. It checks GitHub once a day, which you can turn off, every update is signed, and it refuses one that isn't.
 
 ### 2. Connect to T3 Code
 
