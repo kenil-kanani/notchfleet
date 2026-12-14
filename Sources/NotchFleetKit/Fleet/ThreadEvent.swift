@@ -39,23 +39,26 @@ public struct ThreadEvent: Decodable, Hashable, Sendable {
     public let isSubagentChild: Bool
     /// Who caused it, when T3 Code knows their name, like the guest who sent a message.
     public let actorName: String?
+    /// The run that settled, for reading what it ended with.
+    public let runID: String?
     public let kind: Kind
 
     public init(
         id: String, threadID: String?, occurredAt: Date?, isSubagentChild: Bool = false, actorName: String? = nil,
-        kind: Kind
+        runID: String? = nil, kind: Kind
     ) {
         self.id = id
         self.threadID = threadID
         self.occurredAt = occurredAt
         self.isSubagentChild = isSubagentChild
         self.actorName = actorName
+        self.runID = runID
         self.kind = kind
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, threadId, occurredAt, isSubagentChild, actor, type
-        case requestId, kind, outcome, guestMessageId
+        case requestId, kind, outcome, guestMessageId, runId
     }
 
     private struct Actor: Decodable {
@@ -70,6 +73,7 @@ public struct ThreadEvent: Decodable, Hashable, Sendable {
         isSubagentChild = try container.decodeIfPresent(Bool.self, forKey: .isSubagentChild) ?? false
         let actor = try? container.decodeIfPresent(Actor.self, forKey: .actor)
         actorName = actor?.label?.trimmed.nilIfEmpty
+        runID = try container.decodeIfPresent(String.self, forKey: .runId)
 
         let type = try container.decode(String.self, forKey: .type)
         switch ThreadEventType(rawValue: type) {

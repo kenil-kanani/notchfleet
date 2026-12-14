@@ -167,7 +167,8 @@ final class NotchCardPanelController {
 
     // MARK: Keys
 
-    /// Number keys pick options, ⌥ and a number while typing. Return goes on, Esc is Later.
+    /// Number keys pick options, ⌥ and a number while typing. Return goes on, Esc is Later
+    /// for a request and Dismiss for a result.
     private func handle(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         let modifiers = modifiers.intersection([.command, .option, .control, .shift])
         let isTyping = panel.firstResponder is NSTextView
@@ -177,7 +178,7 @@ final class NotchCardPanelController {
                 panel.makeFirstResponder(nil)
                 card.isTyping = false
             } else {
-                controller.later()
+                controller.dismiss()
             }
             return true
         case 36, 76:  // Return and Enter. Shift or ⌥ with Return adds a line while typing.

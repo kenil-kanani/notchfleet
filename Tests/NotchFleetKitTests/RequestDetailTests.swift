@@ -4,7 +4,7 @@ import Testing
 @testable import NotchFleetKit
 
 struct RequestDetailTests {
-    private func activity(_ items: [ThreadActivity.Item]) -> ThreadActivity { ThreadActivity(items: items) }
+    private func activity(_ items: [ThreadPage.Item]) -> ThreadPage { ThreadPage(items: items) }
 
     @Test func readsTheWaitingApprovalsPrompt() {
         let page = activity([
@@ -19,11 +19,11 @@ struct RequestDetailTests {
     }
 
     @Test func anApprovalWithoutAPromptNamesItsKind() {
-        #expect(ThreadActivity.approval(from: "file-change") == .approval(prompt: nil, kind: .fileChange, reason: nil))
+        #expect(ThreadPage.approval(from: "file-change") == .approval(prompt: nil, kind: .fileChange, reason: nil))
         #expect(
-            ThreadActivity.approval(from: "mcp-elicitation\nLinear wants to read issues")
+            ThreadPage.approval(from: "mcp-elicitation\nLinear wants to read issues")
                 == .approval(prompt: nil, kind: .appRequest, reason: "Linear wants to read issues"))
-        #expect(ThreadActivity.approval(from: nil) == .approval(prompt: nil, kind: nil, reason: nil))
+        #expect(ThreadPage.approval(from: nil) == .approval(prompt: nil, kind: nil, reason: nil))
     }
 
     @Test func picksTheNewestWaitingItem() {
@@ -69,7 +69,7 @@ struct RequestDetailTests {
             "text":"docker compose down -v","textTruncated":false,"updatedAt":"2026-12-13T20:24:47.172Z"}],
             "nextPosition":12,"hasMore":false}
             """#
-        let page = try JSONDecoder().decode(ThreadActivity.self, from: Data(json.utf8))
+        let page = try JSONDecoder().decode(ThreadPage.self, from: Data(json.utf8))
         #expect(page.waitingApproval == .approval(prompt: "docker compose down -v", kind: nil, reason: nil))
     }
 }

@@ -11,8 +11,19 @@
             case single, multi, paged, typed, access, unsent, unreadable, elsewhere
             // Approvals, waits and guest messages, finished in T3 Code.
             case command, files, app, secret, link, waiting, guest, handled
-            /// An approval, a question and a guest message at once.
+            // Runs that ended by themselves.
+            case finished, failed, limit
+            /// An approval, a question, a guest message and a finished run at once.
             case queue
+
+            /// How the run ended, for result samples.
+            var result: FleetState.RunResult? {
+                switch self {
+                case .finished: .finished
+                case .failed, .limit: .failed
+                default: nil
+                }
+            }
 
             var kind: AttentionItem.Kind {
                 switch self {
@@ -38,13 +49,16 @@
                 expiresAt: .distantFuture, access: sample == .access ? .partial : .full,
                 machine: MachineInfo(environmentId: "sample", label: "This Mac", serverVersion: "")
             )
-            let usesCodex = [.multi, .paged, .command, .files, .handled, .queue].contains(sample)
+            let usesCodex = [.multi, .paged, .command, .files, .handled, .queue, .failed].contains(sample)
             let title =
                 switch sample {
                 case .multi, .paged: "Set up preview deploys"
                 case .command, .files, .handled, .queue: "Migrate billing to Stripe v2"
                 case .app: "Triage this week's bugs"
                 case .secret, .link, .waiting: "Deploy preview stack"
+                case .finished: "Add dark mode to settings"
+                case .failed: "Upgrade to React 20"
+                case .limit: "Refactor auth middleware"
                 default: "Fix flaky checkout test"
                 }
             threads["t-1"] = ThreadSummary(
@@ -57,10 +71,17 @@
                 threadID: "t-2", title: "Fix flaky checkout test", status: .running, waitingForInput: true,
                 projectID: "p-1", providerInstanceID: "claudeAgent", model: "claude-opus-5-5",
                 runtimeMode: "approval-required")
+            threads["t-3"] = ThreadSummary(
+                threadID: "t-3", title: "Add dark mode to settings", status: .completed, projectID: "p-1",
+                providerInstanceID: "claudeAgent", model: "claude-opus-5-5", runtimeMode: "full-access")
         }
 
-        /// Puts the sample in the queue, as if an agent had just asked.
+        /// Puts the sample in the queue, as if an agent had just asked or a run had just ended.
         func start() {
+            if let result = sample.result {
+                model.endedRuns.add(EndedRun(threadID: "t-1", runID: "run-1", result: result, endedAt: .now))
+                return
+            }
             var attention = AttentionQueue()
             attention.insert(
                 AttentionItem(
@@ -71,6 +92,8 @@
                 attention.insert(
                     AttentionItem(id: "r-3", threadID: "t-2", kind: .guestRequest, arrivedAt: .now + 2, askedBy: "Maya")
                 )
+                // Results wait behind everything that needs you.
+                model.endedRuns.add(EndedRun(threadID: "t-3", runID: "run-3", result: .finished, endedAt: .now))
             }
             model.fleet.attention = attention
             if sample == .elsewhere || sample == .handled {
@@ -93,6 +116,32 @@
             case .secret: return .secret(name: "STRIPE_TEST_KEY")
             case .link: return .machineLink(address: "https://big-box.local:3773")
             default: return nil
+            }
+        }
+
+        func runDetail(for run: EndedRun) async -> RunDetail? {
+            try? await Task.sleep(for: .milliseconds(150))
+            switch sample {
+            case .failed:
+                return RunDetail(
+                    failure: .init(
+                        title: "Provider error",
+                        message: "The provider returned an error: overloaded. Try again in a minute."),
+                    duration: 540)
+            case .limit:
+                return RunDetail(
+                    failure: .init(
+                        title: nil,
+                        message: "Claude usage limit reached. Send the message again once the limit resets."),
+                    duration: 1_320)
+            default:
+                let message = """
+                    Added a theme toggle under **Settings → Appearance** and updated 12 snapshots.
+
+                    - All 214 tests pass
+                    - No new warnings
+                    """
+                return RunDetail(message: MessagePreview.plainText(message), duration: 400)
             }
         }
 

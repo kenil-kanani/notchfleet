@@ -50,7 +50,8 @@ Once connected, Peek follows your agents live:
   step in T3 Code.
 - **Guest request**: a glance to the side when a guest on a shared thread asks for something.
 - **Done**: happy eyes for a few seconds when a run finishes.
-- **Failed**: a wince that stays until you open NotchFleet's menu.
+- **Failed**: a wince that stays until you've looked, on the failure card or in NotchFleet's
+  menu.
 
 Subagents are left out. NotchFleet hears about changes through T3 Code's MCP events as
 they happen, and reads the thread list every few seconds to stay in step.
@@ -97,6 +98,17 @@ show what's waiting, and **Open in T3 Code** takes you to the thread.
 
 When several things wait, the cards come one at a time in the order they arrived.
 
+### Finished and failed runs
+
+When a main thread's run ends by itself, a short card says so once nothing else needs you.
+
+- A finished run shows the agent's last message and how long it ran. It leaves after 4
+  seconds, and clicking it opens the thread.
+- A failed run says why it stopped, like a provider error or a usage limit, with **Open in
+  T3 Code**. It stays 8 seconds, and Peek keeps wincing until you've looked.
+- Pointing at a result keeps it on screen. **Esc** dismisses it.
+- Runs you stop yourself, and subagents, don't get a card.
+
 ### Sample cards
 
 Debug builds can show made-up cards without T3 Code:
@@ -113,7 +125,8 @@ open dist/NotchFleet.app --args --card paged
 | `command`, `files`, `app` | Approvals for a command, a file change and an app's access |
 | `secret`, `link`, `waiting`, `guest` | A secret, a machine link, a wait with nothing to read, and a guest message |
 | `handled` | An approval finished in T3 Code |
-| `queue` | An approval, a question and a guest message, one after another |
+| `finished`, `failed`, `limit` | A finished run, a failed one, and one stopped by a usage limit |
+| `queue` | An approval, a question, a guest message and a finished run, one after another |
 
 Add `--autoplay` to step through a sample by itself.
 
@@ -135,7 +148,7 @@ T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
 | `Sources/NotchFleetKit/Fleet` | Threads and events, and what they mean for Peek |
 | `Sources/NotchFleet` | The menu bar app: status item, Peek beside the notch and Settings |
 | `Sources/NotchFleet/Onboarding` | The window that connects NotchFleet to T3 Code |
-| `Sources/NotchFleet/Cards` | The cards that grow out of the notch, for questions and other requests |
+| `Sources/NotchFleet/Cards` | The cards that grow out of the notch, for requests and results |
 | `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |
 | `Support` | The app's `Info.plist` and icon |
 | `scripts` | Building the app bundle and drawing the icon |

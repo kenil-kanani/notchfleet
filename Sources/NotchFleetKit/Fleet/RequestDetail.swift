@@ -26,28 +26,7 @@ public enum RequestDetail: Equatable, Sendable {
     }
 }
 
-/// A page of a thread's activity from `t3_thread_read`.
-public struct ThreadActivity: Decodable, Sendable {
-    public struct Item: Decodable, Sendable {
-        public let position: Int
-        public let type: String
-        public let status: String
-        public let text: String?
-
-        public init(position: Int, type: String, status: String, text: String?) {
-            self.position = position
-            self.type = type
-            self.status = status
-            self.text = text
-        }
-    }
-
-    public let items: [Item]
-
-    public init(items: [Item]) {
-        self.items = items
-    }
-
+extension ThreadPage {
     /// The approval the thread waits on, if the page has it.
     public var waitingApproval: RequestDetail? {
         newestWaiting(of: ["approval_request"]).map { Self.approval(from: $0.text) }

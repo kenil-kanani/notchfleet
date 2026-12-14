@@ -13,6 +13,8 @@ protocol CardSource: AnyObject {
     func answer(_ requestID: String, inThread threadID: String, with answers: JSONValue) async throws(MCPError)
     /// What an approval or a wait asks for, if T3 Code says.
     func requestDetail(for item: AttentionItem) async -> RequestDetail?
+    /// What a run ended with, if T3 Code says.
+    func runDetail(for run: EndedRun) async -> RunDetail?
     func projectTitle(for threadID: String) async -> String?
 }
 
@@ -39,6 +41,8 @@ final class NotchCard {
         case unreadable
         /// A one-line confirmation under the notch.
         case confirmed(Confirmation)
+        /// A run that finished or failed, for a few seconds.
+        case result(RunCard)
     }
 
     enum Confirmation: Equatable {
@@ -58,17 +62,32 @@ final class NotchCard {
         var askedBy: String?
     }
 
+    /// A run that ended by itself.
+    struct RunCard: Equatable {
+        var result: FleetState.RunResult
+        var detail: RunDetail?
+    }
+
     struct Header: Equatable {
-        var kind = AttentionItem.Kind.question
+        /// What the status at the top says.
+        enum Status: Equatable {
+            case request(AttentionItem.Kind)
+            case finished
+            case failed
+        }
+
+        var status = Status.request(.question)
         var machine = ""
         var title = ""
         var project: String?
         var model: String?
         var provider: String?
+        /// How long the run took, for results.
+        var runTime: String?
         var arrivedAt = Date.now
 
         var meta: String {
-            [project, model].compactMap(\.self).joined(separator: " · ")
+            [project, model, runTime].compactMap(\.self).joined(separator: " · ")
         }
     }
 
@@ -82,6 +101,8 @@ final class NotchCard {
     var isTyping = false
     /// Where the card hangs from. Set by the panel.
     var anchor = CardAnchor.fallback
+    /// How long a result stays. It stops while the pointer is on the card.
+    var countdown: Countdown?
 
     var isShowingCard: Bool {
         guard isOpen else { return false }
@@ -94,13 +115,17 @@ final class NotchCard {
 
 /// Shows a card in the notch for each thing an agent waits on you for, one at a time, oldest
 /// first. Questions are answered right there; approvals, waits and guest messages show what
-/// they ask and open the thread in T3 Code, the only place they can be finished.
+/// they ask and open the thread in T3 Code, the only place they can be finished. Runs that
+/// finish or fail get a short card once nothing waits on you.
 @MainActor
 final class NotchCardController {
     /// How long a confirmation stays before the next card or the notch comes back.
     private static let confirmationTime: Duration = .milliseconds(1500)
     /// How long Later hides a question.
     private static let laterInterval: TimeInterval = 5 * 60
+    /// How long a result stays. A failure stays longer, since the agent has stopped.
+    private static let finishedTime: TimeInterval = 4
+    private static let failedTime: TimeInterval = 8
 
     let card = NotchCard()
     private let model: AppModel
@@ -110,6 +135,10 @@ final class NotchCardController {
 
     /// The request on screen.
     private var item: AttentionItem?
+    /// The result on screen.
+    private var run: EndedRun?
+    /// Puts the result away when its countdown ends.
+    private var countdownEnd: Task<Void, Never>?
     /// Requests hidden with Later or opened in T3 Code, until when.
     private var hiddenUntil: [String: Date] = [:]
     /// Project titles by thread, for headers.
@@ -122,6 +151,7 @@ final class NotchCardController {
         self.source = source
         trackChanges { [weak self] in
             _ = model.fleet.attention
+            _ = model.endedRuns
             _ = model.fleet.isPresenting
             // Outside the tracking pass, so only the queue is watched, not the card.
             Task { @MainActor in self?.update() }
@@ -130,7 +160,7 @@ final class NotchCardController {
 
     /// Whether something waits that has no card on screen, for the menu.
     var hasHiddenRequest: Bool {
-        !card.isShowingCard && !model.fleet.attention.isEmpty
+        item == nil && !model.fleet.attention.isEmpty
     }
 
     /// Shows waiting requests again, including ones hidden with Later.
@@ -165,8 +195,16 @@ final class NotchCardController {
         let now = Date.now
         hiddenUntil = hiddenUntil.filter { $0.value > now }
         scheduleWakeUp()
-        if let next = requests.first(where: { hiddenUntil[$0.id] == nil }) {
+        let next = requests.first { hiddenUntil[$0.id] == nil }
+        if run != nil {
+            // A result makes way for anything that needs you.
+            if next != nil { close() }
+            return
+        }
+        if let next {
             show(next)
+        } else if let ended = model.endedRuns.next(at: now) {
+            showResult(ended)
         }
     }
 
@@ -221,14 +259,14 @@ final class NotchCardController {
                 open(.answering)
             }
         }
-        fetchProject(for: item)
+        fetchProject(for: item.threadID)
     }
 
-    private func fetchProject(for item: AttentionItem) {
+    private func fetchProject(for threadID: String) {
         Task { [weak self] in
-            guard let self, let project = await source.projectTitle(for: item.threadID) else { return }
-            projects[item.threadID] = project
-            if self.item == item, card.isOpen { card.header.project = project }
+            guard let self, let project = await source.projectTitle(for: threadID) else { return }
+            projects[threadID] = project
+            if (item?.threadID ?? run?.threadID) == threadID, card.isOpen { card.header.project = project }
         }
     }
 
@@ -246,27 +284,74 @@ final class NotchCardController {
                 .request(
                     NotchCard.WaitingRequest(kind: item.kind, detail: detail, agent: agent, askedBy: item.askedBy)))
         }
-        fetchProject(for: item)
+        fetchProject(for: item.threadID)
+    }
+
+    /// Reads what a run ended with, then shows it for a few seconds.
+    private func showResult(_ ended: EndedRun) {
+        run = ended
+        work?.cancel()
+        card.isTyping = false
+        work = Task { [weak self] in
+            guard let self else { return }
+            let detail = await source.runDetail(for: ended)
+            guard !Task.isCancelled, run == ended else { return }
+            var header = header(
+                threadID: ended.threadID, status: ended.result == .failed ? .failed : .finished,
+                at: ended.endedAt, project: projects[ended.threadID])
+            if let duration = detail?.duration {
+                let time = RunTime.text(for: duration)
+                header.runTime = ended.result == .failed ? "stopped after \(time)" : time
+            }
+            card.header = header
+            card.form = nil
+            open(.result(NotchCard.RunCard(result: ended.result, detail: detail)))
+            card.countdown = Countdown(
+                total: ended.result == .failed ? Self.failedTime : Self.finishedTime, startingAt: .now)
+            scheduleCountdownEnd()
+        }
+        fetchProject(for: ended.threadID)
+    }
+
+    private func scheduleCountdownEnd() {
+        countdownEnd?.cancel()
+        guard let countdown = card.countdown, countdown.isRunning else { return }
+        let left = countdown.remaining(at: .now)
+        countdownEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(left))
+            guard !Task.isCancelled, let self, run != nil else { return }
+            close()
+        }
     }
 
     private func header(for item: AttentionItem, project: String? = nil) -> NotchCard.Header {
-        let thread = source.threads[item.threadID]
+        header(threadID: item.threadID, status: .request(item.kind), at: item.arrivedAt, project: project)
+    }
+
+    private func header(
+        threadID: String, status: NotchCard.Header.Status, at date: Date, project: String?
+    ) -> NotchCard.Header {
+        let thread = source.threads[threadID]
         let title = thread?.title ?? ""
         return NotchCard.Header(
-            kind: item.kind,
+            status: status,
             machine: source.machine?.machineName ?? "T3 Code",
             title: title.isEmpty ? "A thread" : title,
             project: project,
             model: thread?.model.map(AgentNames.model),
             provider: thread?.providerInstanceID,
-            arrivedAt: item.arrivedAt
+            arrivedAt: date
         )
     }
 
     private func open(_ phase: NotchCard.Phase) {
         card.phase = phase
         card.isOpen = true
-        model.cardStatus = item?.kind.peekStatus ?? .question
+        model.cardStatus =
+            switch phase {
+            case .result(let run): run.result == .failed ? .failed : .done
+            default: item?.kind.peekStatus ?? .question
+            }
         panel.show()
     }
 
@@ -281,7 +366,7 @@ final class NotchCardController {
     /// The main button: the next question, send, or open T3 Code for what's finished there.
     func primaryAction() {
         switch card.phase {
-        case .request, .needsAccess, .unreadable:
+        case .request, .needsAccess, .unreadable, .result:
             openInT3Code()
             return
         default:
@@ -314,14 +399,42 @@ final class NotchCardController {
         close()
     }
 
+    /// Esc: Later for a request, and away for a result.
+    func dismiss() {
+        if run != nil {
+            markResultSeen()
+            close()
+        } else {
+            later()
+        }
+    }
+
+    /// Dismissing or opening a failure means you've seen it, so Peek stops wincing. A card
+    /// that leaves on its own might not have been seen, so Peek keeps it.
+    private func markResultSeen() {
+        if run?.result == .failed, model.fleet.unseenResult == .failed { model.fleet.unseenResult = nil }
+    }
+
+    /// Holds a result on screen while the pointer is on it, so it can be read to the end.
+    func hover(_ isHovering: Bool) {
+        guard run != nil, card.countdown != nil else { return }
+        if isHovering {
+            card.countdown?.pause(at: .now)
+            countdownEnd?.cancel()
+        } else {
+            card.countdown?.resume(at: .now)
+            scheduleCountdownEnd()
+        }
+    }
+
     /// Opens the thread in T3 Code and hides the card, since it's answered there.
     func openInT3Code() {
-        guard let item else { return }
-        T3CodeOpener.open(threadID: item.threadID, environmentID: source.machine?.machine?.environmentId)
-        if card.isShowingCard {
-            hiddenUntil[item.id] = Date.now.addingTimeInterval(Self.laterInterval)
-            close()
-        }
+        guard let threadID = item?.threadID ?? run?.threadID else { return }
+        T3CodeOpener.open(threadID: threadID, environmentID: source.machine?.machine?.environmentId)
+        markResultSeen()
+        guard card.isShowingCard else { return }
+        if let item { hiddenUntil[item.id] = Date.now.addingTimeInterval(Self.laterInterval) }
+        close()
     }
 
     private func send() {
@@ -391,7 +504,9 @@ final class NotchCardController {
     /// go of it once the panel is gone. Then the next request, if any, opens fresh.
     private func close() {
         work?.cancel()
+        countdownEnd?.cancel()
         item = nil
+        run = nil
         card.isOpen = false
         card.isTyping = false
         model.cardStatus = nil
@@ -399,6 +514,7 @@ final class NotchCardController {
             guard !card.isOpen else { return }
             card.phase = .hidden
             card.form = nil
+            card.countdown = nil
             self?.update()
         }
     }

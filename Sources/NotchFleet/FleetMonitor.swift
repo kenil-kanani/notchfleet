@@ -77,6 +77,7 @@ final class FleetMonitor {
         projectsReadAt = nil
         tracker.reset()
         model.fleet.unseenResult = nil
+        model.endedRuns = EndedRuns()
         publish()
     }
 
@@ -126,7 +127,13 @@ final class FleetMonitor {
     private func receive(_ occurrence: EventOccurrence) {
         guard let event = try? occurrence.decode(ThreadEvent.self) else { return }
         log.debug("\(occurrence.name, privacy: .public) event")
-        if let result = tracker.apply(event, at: .now) { show(result) }
+        let now = Date.now
+        if let result = tracker.apply(event, at: now), let threadID = event.threadID {
+            show(result)
+            // T3 Code's clock can run ahead of this Mac's, so a run never ends in the future.
+            let endedAt = min(event.occurredAt ?? now, now)
+            model.endedRuns.add(EndedRun(threadID: threadID, runID: event.runID, result: result, endedAt: endedAt))
+        }
         if let threadID = event.threadID { askedAboutQuestions.remove(threadID) }
         publish()
         // An event usually means a thread started or stopped working too.
@@ -229,7 +236,7 @@ final class FleetMonitor {
     /// can't be read, and the card then says less.
     func requestDetail(for item: AttentionItem) async -> RequestDetail? {
         guard let client, item.kind == .approval || item.kind == .wait else { return nil }
-        let page: ThreadActivity
+        let page: ThreadPage
         do {
             page = try await client.callTool(
                 "t3_thread_read",
@@ -243,6 +250,29 @@ final class FleetMonitor {
             return nil
         }
         return item.kind == .approval ? page.waitingApproval : page.waitingRequest
+    }
+
+    /// What a run ended with: the agent's last message, or the error it stopped on. Nil when
+    /// it can't be read, and the card then says less.
+    func runDetail(for run: EndedRun) async -> RunDetail? {
+        guard let client else { return nil }
+        let failed = run.result == .failed
+        let page: ThreadPage
+        do {
+            // Messages are enough for a finished run. A failure's error is an activity item.
+            page = try await client.callTool(
+                "t3_thread_read",
+                arguments: [
+                    "threadId": .string(run.threadID), "view": .string(failed ? "activity" : "messages"),
+                    "limit": .number(failed ? 20 : 6), "runLimit": .number(3),
+                    "maxCharsPerItem": .number(failed ? 1000 : 2000),
+                ]
+            )
+        } catch {
+            log.error("Reading a run: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        return page.detail(ofRun: run.runID)
     }
 
     /// The thread's project name, reading the project list if this project is new.
