@@ -14,6 +14,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         self.preferences = preferences
     }
 
+    var isOpen: Bool { window != nil }
+
     /// Shows the window. The welcome page only shows until someone gets past it once.
     func show(sample: String? = nil) {
         if let window {

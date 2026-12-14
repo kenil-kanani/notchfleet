@@ -10,8 +10,8 @@ final class AppModel {
 
     /// What's going on across your agents. Starts signed out until the saved sign-in is checked.
     var fleet = FleetState(connection: .signedOut)
-    /// A status to show instead of the real one, picked from the Preview Peek menu or
-    /// passed with `--preview`.
+    /// A status to show instead of the real one, picked in the Peek pane or passed with
+    /// `--preview`.
     var previewStatus: PeekStatus?
     /// A status that matches the card in the notch, like happy eyes right after an answer.
     var cardStatus: PeekStatus?
@@ -31,9 +31,9 @@ final class AppModel {
             ?? Peek.status(for: fleet, hovered: false, visibility: preferences.peekVisibility)
     }
 
-    /// What the menu bar icon shows.
-    var menuBarStatus: PeekStatus {
-        previewStatus ?? Peek.menuBarStatus(for: fleet)
+    /// How everything is going, in one status. The window's General pane shows it.
+    var overallStatus: PeekStatus {
+        previewStatus ?? Peek.overallStatus(for: fleet)
     }
 
     /// Whether Peek blinks and looks around. Reduce Motion is checked by the view.

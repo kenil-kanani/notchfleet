@@ -51,8 +51,7 @@ body:
       options:
         - Built-in display with a notch
         - Display without a notch (floating panel)
-        - Menu bar icon
-        - Settings or onboarding
+        - NotchFleet's window or onboarding
     validations:
       required: true
   - type: textarea

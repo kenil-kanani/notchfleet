@@ -46,7 +46,7 @@ public enum PeekStatus: String, CaseIterable, Sendable {
         }
     }
 
-    /// One sentence that says what's going on, used for the menu bar and accessibility.
+    /// One sentence that says what's going on, used in NotchFleet's window and for accessibility.
     public var summary: String {
         switch self {
         case .idle: "Nothing needs you"

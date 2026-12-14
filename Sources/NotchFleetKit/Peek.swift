@@ -63,11 +63,11 @@ public enum PeekVisibility: String, CaseIterable, Sendable {
 
 /// Decides what Peek shows.
 public enum Peek {
-    /// The status for the menu bar icon, which always shows something.
+    /// How everything is going, in one status that always says something.
     ///
     /// Losing the connection comes first, because nothing else is accurate without it. Then
     /// requests waiting on you, then failures, then warnings, then finished runs.
-    public static func menuBarStatus(for fleet: FleetState) -> PeekStatus {
+    public static func overallStatus(for fleet: FleetState) -> PeekStatus {
         switch fleet.connection {
         case .signedOut: return .signedOut
         case .offline: return .offline
@@ -91,7 +91,7 @@ public enum Peek {
         visibility: PeekVisibility
     ) -> PeekStatus? {
         if fleet.isPresenting { return nil }
-        switch menuBarStatus(for: fleet) {
+        switch overallStatus(for: fleet) {
         case .idle:
             guard visibility == .always else { return nil }
             return hovered ? .hovered : .idle
