@@ -177,9 +177,9 @@ struct ThreadEventTests {
             try decode(
                 #"{\#(envelope),"type":"thread.input_resolved","requestId":"r-2","kind":"approval","resolution":"resolved"}"#
             ).kind == .inputResolved(requestID: "r-2"))
-        #expect(
-            try decode(#"{\#(envelope),"type":"thread.run_settled","runId":"run-1","outcome":"failed"}"#).kind
-                == .runSettled(.failed))
+        let settled = try decode(#"{\#(envelope),"type":"thread.run_settled","runId":"run-1","outcome":"failed"}"#)
+        #expect(settled.kind == .runSettled(.failed))
+        #expect(settled.runID == "run-1")
         #expect(
             try decode(#"{\#(envelope),"type":"thread.guest_request","shareId":"s","guestMessageId":"g-1"}"#).kind
                 == .guestRequest(messageID: "g-1"))

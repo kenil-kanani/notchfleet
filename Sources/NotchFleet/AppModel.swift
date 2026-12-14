@@ -15,6 +15,8 @@ final class AppModel {
     var previewStatus: PeekStatus?
     /// A status that matches the card in the notch, like happy eyes right after an answer.
     var cardStatus: PeekStatus?
+    /// Runs that ended by themselves, waiting for their card.
+    var endedRuns = EndedRuns()
     /// Where Peek sits. `nil` when there's no screen to show it on.
     var layout: NotchLayout?
     var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled

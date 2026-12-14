@@ -106,6 +106,7 @@ struct NotchCardView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
                     .frame(width: 480)
+                    .modifier(ResultGestures(phase: phase, controller: controller))
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self, of: \.size) { measure($0, isPill: false) }
                     .frame(maxWidth: .infinity, alignment: .top)
@@ -189,6 +190,8 @@ private struct CardContent: View {
             switch phase {
             case .request(let request):
                 RequestBody(controller: controller, request: request)
+            case .result(let run):
+                ResultBody(card: card, controller: controller, run: run)
             case .answering, .sending:
                 if let form = card.form, let question = form.current {
                     QuestionBody(
@@ -235,13 +238,15 @@ private struct CardContent: View {
 private struct CardHeader: View {
     let header: NotchCard.Header
 
-    /// T3 Code's name, color and icon for each kind of wait.
+    /// T3 Code's name, color and icon for each kind of wait, and for how a run ended.
     private var status: (label: String, color: Color, symbol: String) {
-        switch header.kind {
-        case .question: ("Input", T3.indigo, "questionmark.bubble")
-        case .approval: ("Approval", T3.amber, "checkmark.shield")
-        case .wait: ("Waiting", T3.amber, "hourglass")
-        case .guestRequest: ("Guest", T3.pink, "person.crop.circle.badge.clock")
+        switch header.status {
+        case .request(.question): ("Input", T3.indigo, "questionmark.bubble")
+        case .request(.approval): ("Approval", T3.amber, "checkmark.shield")
+        case .request(.wait): ("Waiting", T3.amber, "hourglass")
+        case .request(.guestRequest): ("Guest", T3.pink, "person.crop.circle.badge.clock")
+        case .finished: ("Done", T3.green, "checkmark.circle")
+        case .failed: ("Failed", T3.red, "exclamationmark.circle")
         }
     }
 
@@ -720,6 +725,93 @@ private struct RequestContent {
 extension String {
     /// "the agent" as the start of a sentence.
     fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+// MARK: Results
+
+/// What a run ended with. A finished run shows the agent's last message and leaves on its
+/// own. A failure says why it stopped, with a way to the thread.
+private struct ResultBody: View {
+    let card: NotchCard
+    let controller: NotchCardController
+    let run: NotchCard.RunCard
+
+    var body: some View {
+        switch run.result {
+        case .finished:
+            if let message = run.detail?.message {
+                Text(message)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(T3.muted)
+                    .lineSpacing(3)
+                    .lineLimit(3)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let countdown = card.countdown {
+                CountdownBar(countdown: countdown, color: T3.green)
+            }
+        case .failed:
+            T3Note(text: failure, color: T3.red, symbol: "exclamationmark.circle")
+                .lineLimit(4)
+            HStack(spacing: 8) {
+                Spacer(minLength: 8)
+                Button("Dismiss") { controller.dismiss() }
+                    .buttonStyle(T3ButtonStyle(kind: .ghost, isCompact: true))
+                    .help("Dismiss (Esc)")
+                OpenButton(controller: controller, kind: .primary)
+            }
+        }
+    }
+
+    /// What the provider said, or else T3 Code's name for the error.
+    private var failure: String {
+        let failure = run.detail?.failure
+        return failure?.message ?? failure?.title ?? "The run stopped with an error. The thread has the details."
+    }
+}
+
+/// How long a result has left. It drains while the card waits and stops while held.
+private struct CountdownBar: View {
+    let countdown: Countdown
+    let color: Color
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !countdown.isRunning)) { context in
+            let fraction = countdown.fraction(at: context.date)
+            Capsule()
+                .fill(Color.white.opacity(0.08))
+                .overlay(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Capsule().fill(color.opacity(0.8)).frame(width: proxy.size.width * fraction)
+                    }
+                }
+        }
+        .frame(height: 2)
+        .padding(.horizontal, 8)
+        .padding(.top, 2)
+        .padding(.bottom, -6)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A result stays while the pointer is on it. Clicking a finished one opens its thread, the
+/// way clicking a notification does.
+private struct ResultGestures: ViewModifier {
+    let phase: NotchCard.Phase
+    let controller: NotchCardController
+
+    func body(content: Content) -> some View {
+        if case .result(let run) = phase {
+            content
+                .contentShape(Rectangle())
+                .onHover { controller.hover($0) }
+                .onTapGesture { if run.result == .finished { controller.openInT3Code() } }
+                .accessibilityAction(named: "Open in T3 Code") { controller.openInT3Code() }
+        } else {
+            content
+        }
+    }
 }
 
 // MARK: Pill
