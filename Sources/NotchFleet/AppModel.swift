@@ -50,6 +50,9 @@ final class Preferences {
         static let peekVisibility = "peekVisibility"
         static let peekAnimates = "peekAnimates"
         static let hasSeenWelcome = "hasSeenWelcome"
+        static let answersFromNotch = "answersFromNotch"
+        static let firstLaunch = "firstLaunch"
+        static let hasAnsweredStarAsk = "hasAnsweredStarAsk"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -67,12 +70,33 @@ final class Preferences {
         didSet { defaults.set(hasSeenWelcome, forKey: Key.hasSeenWelcome) }
     }
 
+    /// Answers T3 Code accepted from the notch, for deciding when to ask for a star.
+    var answersFromNotch: Int {
+        didSet { defaults.set(answersFromNotch, forKey: Key.answersFromNotch) }
+    }
+
+    /// When NotchFleet first ran on this Mac.
+    let firstLaunch: Date
+
+    /// Whether someone picked Star on GitHub or Not Now, so the ask never shows again.
+    var hasAnsweredStarAsk: Bool {
+        didSet { defaults.set(hasAnsweredStarAsk, forKey: Key.hasAnsweredStarAsk) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         peekVisibility =
             defaults.string(forKey: Key.peekVisibility).flatMap(PeekVisibility.init(rawValue:)) ?? .whileWorking
         peekAnimates = defaults.object(forKey: Key.peekAnimates) as? Bool ?? true
         hasSeenWelcome = defaults.bool(forKey: Key.hasSeenWelcome)
+        answersFromNotch = defaults.integer(forKey: Key.answersFromNotch)
+        hasAnsweredStarAsk = defaults.bool(forKey: Key.hasAnsweredStarAsk)
+        if let date = defaults.object(forKey: Key.firstLaunch) as? Date {
+            firstLaunch = date
+        } else {
+            firstLaunch = .now
+            defaults.set(firstLaunch, forKey: Key.firstLaunch)
+        }
     }
 }
 

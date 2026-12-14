@@ -4,6 +4,43 @@ import SwiftUI
 // The pieces of NotchFleet's window, after T3 Code's settings: a pane title, rows grouped in
 // rounded boxes, and T3 Code's switch and select controls.
 
+extension EnvironmentValues {
+    /// Whether the window is narrow, like when a tiling window manager squeezes it. Rows then
+    /// put their controls under their text instead of beside it.
+    var isCompactWindow: Bool {
+        get { self[CompactWindowKey.self] }
+        set { self[CompactWindowKey.self] = newValue }
+    }
+}
+
+private struct CompactWindowKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+/// Lays out a row's text and its controls side by side, or stacked in a narrow window.
+struct RowLayout<Content: View, Controls: View>: View {
+    @ViewBuilder var text: Content
+    @ViewBuilder var controls: Controls
+
+    @Environment(\.isCompactWindow) private var isCompact
+
+    var body: some View {
+        if Controls.self == EmptyView.self {
+            text.frame(maxWidth: .infinity, alignment: .leading)
+        } else if isCompact {
+            VStack(alignment: .leading, spacing: 10) {
+                text.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) { controls }.fixedSize()
+            }
+        } else {
+            HStack(spacing: 16) {
+                text.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) { controls }.fixedSize()
+            }
+        }
+    }
+}
+
 /// A pane's title and the sentence under it.
 struct PaneHeader: View {
     let title: String
@@ -51,7 +88,7 @@ struct SettingsRow<Control: View>: View {
     @ViewBuilder var control: Control
 
     var body: some View {
-        HStack(spacing: 16) {
+        RowLayout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 14, weight: .medium))
@@ -64,9 +101,8 @@ struct SettingsRow<Control: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) { control }
-                .fixedSize()
+        } controls: {
+            control
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

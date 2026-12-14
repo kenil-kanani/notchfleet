@@ -80,6 +80,9 @@ awk -v heading="## $version " '
     found && /^## / { exit }
     found { print }
 ' CHANGELOG.md | sed -e '/./,$!d' >"$notes"
+# Every release ends by asking for a star, in the GitHub release and in Sparkle's window.
+printf '\nLike NotchFleet? [Star it on GitHub](https://github.com/%s) so more T3 Code users find it.\n' \
+    "$repo" >>"$notes"
 cp "$dmg" "$out/updates/NotchFleet.dmg"
 python3 - "$notes" "$out/updates/NotchFleet.html" <<'PY'
 import html, re, sys
@@ -87,6 +90,7 @@ lines, out = open(sys.argv[1]).read().splitlines(), []
 def inline(text):
     text = html.escape(text)
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', text)
     return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
 # Blocks are ["h3" | "li" | "p", text]. A list item's wrapped lines are indented, and a
 # paragraph's wrapped lines follow it directly, so both join the block before them.

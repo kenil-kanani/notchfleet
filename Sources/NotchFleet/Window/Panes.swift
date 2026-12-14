@@ -11,6 +11,10 @@ struct GeneralPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             PaneHeader(title: "General", detail: "What NotchFleet is doing, and how it stays up to date.")
+            if isStarAskDue {
+                StarAskBanner(preferences: context.preferences)
+                    .transition(.opacity)
+            }
             SettingsGroup(title: "Now") { StatusRow(context: context) }
             UpdatesGroup(updater: context.updater)
             SettingsGroup {
@@ -26,24 +30,84 @@ struct GeneralPane: View {
     }
 }
 
+extension GeneralPane {
+    private var isStarAskDue: Bool {
+        let preferences = context.preferences
+        return StarAsk.isDue(
+            answersFromNotch: preferences.answersFromNotch,
+            firstLaunch: preferences.firstLaunch,
+            isSignedIn: context.connections.credential != nil,
+            wasAnswered: preferences.hasAnsweredStarAsk
+        )
+    }
+}
+
+/// Asks once for a star on GitHub. Either button puts it away for good.
+private struct StarAskBanner: View {
+    let preferences: Preferences
+
+    var body: some View {
+        RowLayout {
+            HStack(spacing: 12) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(T3.amber)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(T3.amber.opacity(0.14)))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Enjoying NotchFleet?")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(T3.text)
+                    Text("A star on GitHub helps other T3 Code users find it.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } controls: {
+            Button("Not Now") { answer() }
+                .buttonStyle(T3ButtonStyle(kind: .ghost, isCompact: true))
+            Button {
+                NSWorkspace.shared.open(StarAsk.repository)
+                answer()
+            } label: {
+                Label("Star on GitHub", systemImage: "star")
+            }
+            .buttonStyle(T3ButtonStyle(kind: .primary, isCompact: true))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.025)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+    }
+
+    private func answer() {
+        withAnimation(.easeOut(duration: 0.2)) { preferences.hasAnsweredStarAsk = true }
+    }
+}
+
 /// Peek's status in the app icon, what it means, and the one thing worth doing about it.
 private struct StatusRow: View {
     let context: WindowContext
 
     var body: some View {
         let status = context.model.overallStatus
-        HStack(spacing: 12) {
-            Image(nsImage: StatusIcon.image(for: status.appearance, size: 36))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(status.summary)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(T3.text)
-                Text(detail)
-                    .font(.system(size: 12))
-                    .foregroundStyle(T3.muted)
+        RowLayout {
+            HStack(spacing: 12) {
+                Image(nsImage: StatusIcon.image(for: status.appearance, size: 36))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(status.summary)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(T3.text)
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } controls: {
             action
         }
         .padding(.horizontal, 16)
@@ -116,9 +180,7 @@ private struct UpdatesGroup: View {
                 SettingsRow(
                     title: "Version",
                     detail: "\(Bundle.main.displayVersion). Development builds don't update themselves."
-                ) {
-                    EmptyView()
-                }
+                ) {}
             }
         }
     }
@@ -192,20 +254,22 @@ struct T3CodePane: View {
 
     private func machineRow(_ credential: T3Credential) -> some View {
         let version = credential.machine.map { "T3 Code \($0.serverVersion)" } ?? "T3 Code"
-        return HStack(spacing: 12) {
-            Image(systemName: credential.address.isLoopback ? "laptopcomputer" : "server.rack")
-                .font(.system(size: 15))
-                .foregroundStyle(T3.muted)
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(credential.machineName).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.text)
-                Text("\(version) · \(credential.address.displayName)")
-                    .font(.system(size: 12))
+        return RowLayout {
+            HStack(spacing: 12) {
+                Image(systemName: credential.address.isLoopback ? "laptopcomputer" : "server.rack")
+                    .font(.system(size: 15))
                     .foregroundStyle(T3.muted)
-                    .lineLimit(1)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(credential.machineName).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.text)
+                    Text("\(version) · \(credential.address.displayName)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } controls: {
             connectionBadge
         }
         .padding(.horizontal, 16)
@@ -277,7 +341,7 @@ struct PeekPane: View {
 // MARK: About
 
 struct AboutPane: View {
-    private static let repository = URL(string: "https://github.com/kenil-kanani/notchfleet")!
+    private static let repository = StarAsk.repository
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -300,6 +364,10 @@ struct AboutPane: View {
                 }
             }
             SettingsGroup {
+                LinkRow(
+                    title: "Star on GitHub", detail: "Helps other T3 Code users find NotchFleet",
+                    url: Self.repository)
+                RowDivider()
                 LinkRow(title: "Website", detail: "notchfleet.app", url: URL(string: "https://notchfleet.app")!)
                 RowDivider()
                 LinkRow(

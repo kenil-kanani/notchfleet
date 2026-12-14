@@ -447,6 +447,8 @@ final class NotchCardController {
             do throws(MCPError) {
                 try await source.answer(item.id, inThread: item.threadID, with: answers)
                 log.info("Sent an answer from the notch")
+                // Real answers only, not the samples in debug builds.
+                if source is FleetMonitor { model.preferences.answersFromNotch += 1 }
                 guard self.item == item else { return }
                 confirm(.sent(to: agent))
             } catch {
