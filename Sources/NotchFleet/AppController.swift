@@ -11,6 +11,7 @@ final class AppController {
     private let statusItem: StatusItemController
     private let peekPanel: PeekPanelController
     private let questions: NotchCardController
+    private let updater: Updater
     private var powerObserver: (any NSObjectProtocol)?
 
     init(arguments: [String]) {
@@ -28,7 +29,10 @@ final class AppController {
             model: model, loadsSavedSignIn: model.previewStatus == nil && sample == nil, staysConnected: sample != nil)
         let questions = NotchCardController(model: model, source: sample ?? connections.fleet)
         let onboarding = OnboardingWindowController(connections: connections, preferences: preferences)
-        let settings = SettingsWindowController(preferences: preferences, connections: connections) {
+        let updater = Updater()
+        let settings = SettingsWindowController(
+            preferences: preferences, connections: connections, updater: updater
+        ) {
             onboarding.show()
         }
         self.model = model
@@ -36,8 +40,10 @@ final class AppController {
         self.onboarding = onboarding
         self.settings = settings
         self.questions = questions
+        self.updater = updater
         statusItem = StatusItemController(
             model: model,
+            updater: updater,
             openSettings: { settings.show() },
             connect: { onboarding.show() },
             hasHiddenRequest: { questions.hasHiddenRequest },

@@ -1,5 +1,7 @@
 # NotchFleet
 
+![NotchFleet: answer your T3 Code agents from the MacBook notch](.github/assets/banner.png)
+
 Answer your T3 Code agents from the MacBook notch, so they never sit waiting on you.
 
 When an agent asks a question, NotchFleet opens in the notch so you can answer it right
@@ -7,24 +9,47 @@ there. Approvals and other requests open the exact thread in T3 Code. Finished a
 runs show up as one quiet card. A small character called Peek lives beside the notch and
 lets you know when something needs you.
 
-> [!NOTE]
-> NotchFleet is in early development and not ready to install yet.
-
 NotchFleet is unofficial and not affiliated with T3 Tools, Inc. It talks to T3 Code only
 through T3 Code's documented MCP connection.
 
-## Build from source
+[Website](https://notchfleet.app) · [Download](https://notchfleet.app/download) ·
+[Releases](https://github.com/kenil-kanani/notchfleet/releases) · [Changelog](CHANGELOG.md)
 
-You need macOS 14 or later and Xcode 27 or later.
+## Install
+
+NotchFleet needs macOS 14 or later and [T3 Code](https://t3.codes). On a Mac without a
+notch, Peek hangs from the top center of the screen instead.
+
+**Homebrew**
 
 ```sh
-git clone https://github.com/kenil-kanani/notchfleet.git
-cd notchfleet
-make run
+brew install --cask kenil-kanani/tap/notchfleet
 ```
 
-`make run` builds `dist/NotchFleet.app` and opens it. The first time, it walks you through
-connecting to T3 Code.
+**Download**
+
+Get [NotchFleet.dmg](https://notchfleet.app/download), open it, and drag NotchFleet to
+Applications. The app is signed with a Developer ID and notarized by Apple.
+
+The first time it opens, NotchFleet walks you through connecting to T3 Code.
+
+### Updates
+
+NotchFleet updates itself with [Sparkle](https://sparkle-project.org). After the first
+launch it asks whether to check for updates automatically. Checks go to this repo's GitHub
+Releases once a day and share only NotchFleet's version. You can change this, or
+check right away, in **Settings → Updates**, or choose **Check for Updates…** from the menu
+bar menu. Every update is signed, and NotchFleet refuses one that isn't.
+
+Homebrew installs update the same way, so `brew upgrade` leaves NotchFleet alone.
+
+### Privacy
+
+NotchFleet has no account, no analytics and no server of its own. It talks to T3 Code and,
+for updates, to GitHub. Your T3 Code sign-in stays in your Keychain. See the
+[privacy policy](https://notchfleet.app/privacy-policy).
+
+## Using NotchFleet
 
 ### Connecting to T3 Code
 
@@ -109,6 +134,19 @@ When a main thread's run ends by itself, a short card says so once nothing else 
 - Pointing at a result keeps it on screen. **Esc** dismisses it.
 - Runs you stop yourself, and subagents, don't get a card.
 
+## Build from source
+
+You need macOS 14 or later and Xcode 27 or later.
+
+```sh
+git clone https://github.com/kenil-kanani/notchfleet.git
+cd notchfleet
+make run
+```
+
+`make run` builds `dist/NotchFleet.app` and opens it. Builds from source don't update
+themselves; only releases do.
+
 ### Sample cards
 
 Debug builds can show made-up cards without T3 Code:
@@ -151,7 +189,12 @@ T3CODE_MCP_URL=http://127.0.0.1:3773/mcp make test
 | `Sources/NotchFleet/Cards` | The cards that grow out of the notch, for requests and results |
 | `Tests/NotchFleetKitTests` | Tests for NotchFleetKit, using Swift Testing |
 | `Support` | The app's `Info.plist` and icon |
-| `scripts` | Building the app bundle and drawing the icon |
+| `scripts` | Building the app bundle, making releases and drawing the icon |
+
+### Releasing
+
+`make release VERSION=x.y.z` builds, signs, notarizes and publishes a release, then updates
+the Homebrew cask. [RELEASING.md](RELEASING.md) covers the one-time setup.
 
 ## Contributing
 

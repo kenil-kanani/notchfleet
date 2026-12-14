@@ -6,23 +6,27 @@ import NotchFleetKit
 final class StatusItemController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let model: AppModel
+    private let updater: Updater
     private let openSettings: @MainActor () -> Void
     private let connect: @MainActor () -> Void
     private let summaryItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let connectItem = NSMenuItem(title: "Connect to T3 Code…", action: nil, keyEquivalent: "")
     private let waitingItem = NSMenuItem(title: "Show What's Waiting", action: nil, keyEquivalent: "")
+    private let installUpdateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let hasHiddenRequest: @MainActor () -> Bool
     private let showRequests: @MainActor () -> Void
     private var previewItems: [NSMenuItem] = []
 
     init(
         model: AppModel,
+        updater: Updater,
         openSettings: @escaping @MainActor () -> Void,
         connect: @escaping @MainActor () -> Void,
         hasHiddenRequest: @escaping @MainActor () -> Bool,
         showRequests: @escaping @MainActor () -> Void
     ) {
         self.model = model
+        self.updater = updater
         self.openSettings = openSettings
         self.connect = connect
         self.hasHiddenRequest = hasHiddenRequest
@@ -35,6 +39,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             render(status: model.menuBarStatus, preview: model.previewStatus)
             connectItem.isHidden = model.fleet.connection != .signedOut
             waitingItem.isHidden = !hasHiddenRequest()
+            renderUpdate(version: updater.pendingVersion)
         }
     }
 
@@ -47,6 +52,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         for menuItem in previewItems {
             menuItem.state = menuItem.representedObject as? String == preview?.rawValue ? .on : .off
         }
+    }
+
+    /// A scheduled check that found an update waits here instead of opening a window.
+    private func renderUpdate(version: String?) {
+        installUpdateItem.isHidden = version == nil
+        installUpdateItem.title = version.map { "Install NotchFleet \($0)…" } ?? ""
     }
 
     /// Opening the menu counts as looking, so a failure no longer needs to show.
@@ -66,6 +77,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         waitingItem.action = #selector(showWaiting)
         waitingItem.target = self
         menu.addItem(waitingItem)
+        installUpdateItem.action = #selector(checkForUpdates)
+        installUpdateItem.target = self
+        installUpdateItem.isHidden = true
+        menu.addItem(installUpdateItem)
         menu.addItem(.separator())
 
         // Shows each of Peek's looks without waiting for agents to do something.
@@ -92,6 +107,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let about = NSMenuItem(title: "About NotchFleet", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
+        if updater.isAvailable {
+            let check = NSMenuItem(
+                title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+            check.target = self
+            menu.addItem(check)
+        }
         menu.addItem(.separator())
         menu.addItem(
             NSMenuItem(title: "Quit NotchFleet", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -114,6 +135,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func connectToT3Code() {
         connect()
+    }
+
+    @objc private func checkForUpdates() {
+        updater.checkForUpdates()
     }
 
     @objc private func showSettings() {
