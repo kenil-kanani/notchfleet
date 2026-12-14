@@ -7,12 +7,17 @@ import SwiftUI
 final class SettingsWindowController {
     private let preferences: Preferences
     private let connections: ConnectionManager
+    private let updater: Updater
     private let connect: @MainActor () -> Void
     private var window: NSWindow?
 
-    init(preferences: Preferences, connections: ConnectionManager, connect: @escaping @MainActor () -> Void) {
+    init(
+        preferences: Preferences, connections: ConnectionManager, updater: Updater,
+        connect: @escaping @MainActor () -> Void
+    ) {
         self.preferences = preferences
         self.connections = connections
+        self.updater = updater
         self.connect = connect
     }
 
@@ -25,7 +30,8 @@ final class SettingsWindowController {
 
     private func makeWindow() -> NSWindow {
         let host = NSHostingController(
-            rootView: SettingsView(preferences: preferences, connections: connections, connect: connect)
+            rootView: SettingsView(
+                preferences: preferences, connections: connections, updater: updater, connect: connect)
         )
         host.sizingOptions = .preferredContentSize
         let window = NSWindow(contentViewController: host)
@@ -40,6 +46,7 @@ final class SettingsWindowController {
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     let connections: ConnectionManager
+    let updater: Updater
     let connect: @MainActor () -> Void
 
     var body: some View {
@@ -61,6 +68,8 @@ struct SettingsView: View {
                 }
             }
 
+            UpdatesSection(updater: updater)
+
             Section {
                 LabeledContent("Version", value: Bundle.main.displayVersion)
                 LabeledContent("Website") {
@@ -74,6 +83,30 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Sparkle's update settings. Development builds can't update, so they say so instead.
+private struct UpdatesSection: View {
+    @Bindable var updater: Updater
+
+    var body: some View {
+        Section("Updates") {
+            if updater.isAvailable {
+                Toggle(isOn: $updater.automaticallyChecks) {
+                    Text("Check for updates automatically")
+                    Text("Asks GitHub once a day, sharing only the app's version")
+                }
+                Toggle("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
+                    .disabled(!updater.automaticallyChecks)
+                LabeledContent("Updates") {
+                    Button("Check Now") { updater.checkForUpdates() }
+                }
+            } else {
+                Text("Development builds don't update themselves.")
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

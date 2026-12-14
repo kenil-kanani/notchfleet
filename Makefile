@@ -12,7 +12,7 @@ SWIFT_FLAGS += -Xswiftc -plugin-path -Xswiftc $(SELECTED_DEVELOPER_DIR)/usr/lib/
 SWIFT_FLAGS += -Xswiftc -plugin-path -Xswiftc $(XCODE_PLUGINS)
 endif
 
-.PHONY: help build test lint format app run icon clean
+.PHONY: help build test lint format app run icon release clean
 
 help: ## List the tasks
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-8s %s\n", $$1, $$2}'
@@ -34,6 +34,10 @@ app: ## Build dist/NotchFleet.app
 
 run: app ## Build the app and open it
 	open dist/NotchFleet.app
+
+release: ## Build, notarize and publish a release: make release VERSION=0.2.0
+	@test -n "$(VERSION)" || (echo "Usage: make release VERSION=0.2.0" && exit 1)
+	scripts/release.sh "$(VERSION)"
 
 icon: ## Redraw Support/AppIcon.icns
 	swift scripts/make-icon.swift
