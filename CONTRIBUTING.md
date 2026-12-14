@@ -28,8 +28,8 @@ finish or fail. Contributions that keep it small, fast and reliable are the most
 
 1. Fork the repo and create a branch from `main`, named for the change, like
    `fix/question-card-focus` or `feat/guest-requests`.
-2. Make the change, with tests for any logic you add or change. The README's
-   "Build from source" section shows how to build and run the app.
+2. Make the change, with tests for any logic you add or change. [Building
+   NotchFleet](docs/development.md) shows how to build and run the app.
 3. Run `make test` and `make lint` before you push. `make format` fixes most lint problems.
 4. Commit using [Conventional Commits](https://www.conventionalcommits.org/):
    `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` or `ci:`, with a short summary
