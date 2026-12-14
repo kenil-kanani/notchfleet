@@ -16,6 +16,12 @@ in-app update window show.
   too.
 - Peek's preview moved from the menu bar menu to the Peek pane.
 
+### Added
+
+- After you've answered 5 questions from the notch, or a week after you started, the
+  General pane asks once for a star on GitHub. **Not Now** puts it away for good, and it
+  never shows in the notch. About and the Help menu link to the repo too.
+
 ## 0.1.0 - 2026-12-14
 
 The first release.

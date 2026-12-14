@@ -8,36 +8,44 @@ struct MainWindowView: View {
     let context: WindowContext
     @Bindable var state: WindowState
 
+    /// Narrower than this, the sidebar shrinks to icons and rows stack. Only a tiling window
+    /// manager makes the window this narrow, since it's otherwise at least 720 pt wide.
+    private static let compactWidth: CGFloat = 700
+
     var body: some View {
-        HStack(spacing: 0) {
-            Sidebar(context: context, selection: $state.pane)
-            Rectangle().fill(T3.border).frame(width: 1)
-            VStack(spacing: 0) {
-                header
-                ScrollView {
-                    pane
-                        .padding(.horizontal, 32)
-                        .padding(.vertical, 24)
-                        .frame(maxWidth: 820, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        GeometryReader { geometry in
+            let isCompact = geometry.size.width < Self.compactWidth
+            HStack(spacing: 0) {
+                Sidebar(context: context, selection: $state.pane, isCompact: isCompact)
+                Rectangle().fill(T3.border).frame(width: 1)
+                VStack(spacing: 0) {
+                    header(isCompact: isCompact)
+                    ScrollView {
+                        pane
+                            .padding(.horizontal, isCompact ? 20 : 32)
+                            .padding(.vertical, 24)
+                            .frame(maxWidth: 820, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollIndicators(.automatic)
                 }
-                .scrollIndicators(.automatic)
+                .background(Color.black)
             }
-            .background(Color.black)
+            .environment(\.isCompactWindow, isCompact)
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
     }
 
     /// "Settings / General", in the 52 pt title bar.
-    private var header: some View {
+    private func header(isCompact: Bool) -> some View {
         HStack(spacing: 6) {
             Text("Settings").foregroundStyle(T3.muted)
             Text("/").foregroundStyle(T3.dim)
             Text(state.pane.title).foregroundStyle(T3.text)
         }
         .font(.system(size: 13, weight: .medium))
-        .padding(.horizontal, 32)
+        .padding(.horizontal, isCompact ? 20 : 32)
         .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52, alignment: .leading)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
     }
@@ -55,9 +63,11 @@ struct MainWindowView: View {
 private struct Sidebar: View {
     let context: WindowContext
     @Binding var selection: WindowPane
+    /// Icons only, in a narrow window.
+    let isCompact: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: isCompact ? .center : .leading, spacing: 2) {
             // The window's close, minimize and zoom buttons sit in this space.
             Color.clear.frame(height: 52)
 
@@ -66,31 +76,37 @@ private struct Sidebar: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("NotchFleet").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.text)
-                    Text("Settings").font(.system(size: 11)).foregroundStyle(T3.secondary)
+                if !isCompact {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("NotchFleet").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.text)
+                        Text("Settings").font(.system(size: 11)).foregroundStyle(T3.secondary)
+                    }
                 }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, isCompact ? 0 : 7)
             .padding(.bottom, 14)
 
             ForEach(WindowPane.allCases) { pane in
-                SidebarItem(pane: pane, isSelected: pane == selection, badge: badge(for: pane)) {
+                SidebarItem(
+                    pane: pane, isSelected: pane == selection, badge: badge(for: pane), isCompact: isCompact
+                ) {
                     selection = pane
                 }
             }
 
             Spacer(minLength: 16)
-            Text("Unofficial. Not affiliated with T3 Tools, Inc.")
-                .font(.system(size: 11))
-                .foregroundStyle(T3.dim)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
+            if !isCompact {
+                Text("Unofficial. Not affiliated with T3 Tools, Inc.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(T3.dim)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+            }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isCompact ? 8 : 12)
         .padding(.bottom, 14)
-        .frame(width: 232)
+        .frame(width: isCompact ? 64 : 232)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(hex: 0x0A0A0A))
     }
@@ -110,6 +126,7 @@ private struct SidebarItem: View {
     let pane: WindowPane
     let isSelected: Bool
     let badge: Color?
+    let isCompact: Bool
     let action: () -> Void
 
     @State private var isHovered = false
@@ -120,13 +137,21 @@ private struct SidebarItem: View {
                 Image(systemName: pane.symbol)
                     .font(.system(size: 13, weight: .medium))
                     .frame(width: 18)
-                Text(pane.title)
-                    .font(.system(size: 14, weight: .medium))
-                Spacer(minLength: 4)
-                if let badge {
-                    Circle().fill(badge).frame(width: 7, height: 7)
+                    .overlay(alignment: .topTrailing) {
+                        if isCompact, let badge {
+                            Circle().fill(badge).frame(width: 6, height: 6).offset(x: 4, y: -3)
+                        }
+                    }
+                if !isCompact {
+                    Text(pane.title)
+                        .font(.system(size: 14, weight: .medium))
+                    Spacer(minLength: 4)
+                    if let badge {
+                        Circle().fill(badge).frame(width: 7, height: 7)
+                    }
                 }
             }
+            .frame(maxWidth: isCompact ? .infinity : nil)
             .foregroundStyle(isSelected || isHovered ? T3.text : T3.muted)
             .padding(.horizontal, 8)
             .frame(height: 32)
@@ -138,6 +163,8 @@ private struct SidebarItem: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .help(isCompact ? pane.title : "")
+        .accessibilityLabel(pane.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

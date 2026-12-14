@@ -15,6 +15,9 @@ through T3 Code's documented MCP connection.
 [Website](https://notchfleet.app) · [Download](https://notchfleet.app/download) ·
 [Releases](https://github.com/kenil-kanani/notchfleet/releases) · [Changelog](CHANGELOG.md)
 
+If NotchFleet saves you a trip back to T3 Code, ⭐ star this repo. It's how other T3 Code
+users find it.
+
 ## Install
 
 NotchFleet needs macOS 14 or later and [T3 Code](https://t3.codes). On a Mac without a

@@ -70,6 +70,10 @@ enum AppMenu {
         let menu = NSMenu(title: "Help")
         menu.addItem(ActionMenuItem(title: "NotchFleet Website") { open("https://notchfleet.app") })
         menu.addItem(
+            ActionMenuItem(title: "Star NotchFleet on GitHub") {
+                open("https://github.com/kenil-kanani/notchfleet")
+            })
+        menu.addItem(
             ActionMenuItem(title: "Release Notes") {
                 open("https://github.com/kenil-kanani/notchfleet/releases")
             })
