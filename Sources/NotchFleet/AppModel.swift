@@ -53,6 +53,7 @@ final class Preferences {
         static let answersFromNotch = "answersFromNotch"
         static let firstLaunch = "firstLaunch"
         static let hasAnsweredStarAsk = "hasAnsweredStarAsk"
+        static let asksBeforeQuitting = "asksBeforeQuitting"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -83,6 +84,11 @@ final class Preferences {
         didSet { defaults.set(hasAnsweredStarAsk, forKey: Key.hasAnsweredStarAsk) }
     }
 
+    /// Whether ⌘Q and the Dock's Quit ask first, since quitting stops Peek and the cards too.
+    var asksBeforeQuitting: Bool {
+        didSet { defaults.set(asksBeforeQuitting, forKey: Key.asksBeforeQuitting) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         peekVisibility =
@@ -91,6 +97,7 @@ final class Preferences {
         hasSeenWelcome = defaults.bool(forKey: Key.hasSeenWelcome)
         answersFromNotch = defaults.integer(forKey: Key.answersFromNotch)
         hasAnsweredStarAsk = defaults.bool(forKey: Key.hasAnsweredStarAsk)
+        asksBeforeQuitting = defaults.object(forKey: Key.asksBeforeQuitting) as? Bool ?? true
         if let date = defaults.object(forKey: Key.firstLaunch) as? Date {
             firstLaunch = date
         } else {

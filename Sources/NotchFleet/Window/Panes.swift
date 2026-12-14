@@ -9,6 +9,7 @@ struct GeneralPane: View {
     let context: WindowContext
 
     var body: some View {
+        @Bindable var preferences = context.preferences
         VStack(alignment: .leading, spacing: 22) {
             PaneHeader(title: "General", detail: "What NotchFleet is doing, and how it stays up to date.")
             if isStarAskDue {
@@ -18,6 +19,11 @@ struct GeneralPane: View {
             SettingsGroup(title: "Now") { StatusRow(context: context) }
             UpdatesGroup(updater: context.updater)
             SettingsGroup {
+                SettingsRow(title: "Ask before quitting", detail: "When you press ⌘Q or quit from the Dock") {
+                    Toggle("Ask before quitting", isOn: $preferences.asksBeforeQuitting)
+                        .toggleStyle(T3SwitchStyle())
+                }
+                RowDivider()
                 SettingsRow(
                     title: "Quit NotchFleet",
                     detail: "Peek and cards stop until you open NotchFleet again"
