@@ -83,25 +83,34 @@ awk -v heading="## $version " '
 cp "$dmg" "$out/updates/NotchFleet.dmg"
 python3 - "$notes" "$out/updates/NotchFleet.html" <<'PY'
 import html, re, sys
-lines, out, in_list = open(sys.argv[1]).read().splitlines(), [], False
+lines, out = open(sys.argv[1]).read().splitlines(), []
 def inline(text):
     text = html.escape(text)
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+# Blocks are ["h3" | "li" | "p", text]. A list item's wrapped lines are indented, and a
+# paragraph's wrapped lines follow it directly, so both join the block before them.
+blocks = []
 for line in lines:
-    if line.startswith("- "):
-        if not in_list:
-            out.append("<ul>")
-            in_list = True
-        out.append(f"<li>{inline(line[2:])}</li>")
-        continue
-    if in_list:
+    if not line.strip():
+        blocks.append(None)
+    elif line.startswith("### "):
+        blocks.append(["h3", line[4:].strip()])
+    elif line.startswith("- "):
+        blocks.append(["li", line[2:].strip()])
+    elif blocks and blocks[-1] and (line.startswith(" ") and blocks[-1][0] == "li" or blocks[-1][0] == "p"):
+        blocks[-1][1] += " " + line.strip()
+    else:
+        blocks.append(["p", line.strip()])
+in_list = False
+for block in filter(None, blocks):
+    kind, text = block
+    if in_list and kind != "li":
         out.append("</ul>")
-        in_list = False
-    if line.startswith("### "):
-        out.append(f"<h3>{inline(line[4:])}</h3>")
-    elif line.strip():
-        out.append(f"<p>{inline(line)}</p>")
+    elif not in_list and kind == "li":
+        out.append("<ul>")
+    in_list = kind == "li"
+    out.append(f"<{kind}>{inline(text)}</{kind}>")
 if in_list:
     out.append("</ul>")
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
