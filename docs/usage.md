@@ -96,10 +96,10 @@ When a main thread's run ends by itself, a short card says so once nothing else 
 
 ## Updates
 
-NotchFleet updates itself with [Sparkle](https://sparkle-project.org). After the first
-launch it asks whether to check for updates automatically. Checks go to this repo's GitHub
-Releases once a day and share only NotchFleet's version. You can change this, or
-check right away, under **General → Updates** in NotchFleet's window, or choose
+NotchFleet updates itself with [Sparkle](https://sparkle-project.org). It checks this
+repo's GitHub Releases once a day, starting on the first launch, and shares only
+NotchFleet's version. You can turn checks off, turn on automatic installs, or check right
+away under **General → Updates** in NotchFleet's window, or choose
 **NotchFleet → Check for Updates…** while the window is open. When a new version is out,
 Sparkle opens its update window. Every update is signed, and NotchFleet refuses one that
 isn't.
