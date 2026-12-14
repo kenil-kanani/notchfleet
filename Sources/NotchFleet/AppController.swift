@@ -65,7 +65,8 @@ final class AppController {
                     model?.isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
                 }
             })
-        // A window opening or closing decides whether NotchFleet shows in the Dock.
+        // Windows NotchFleet doesn't open itself, like Sparkle's, join the Dock when they take
+        // focus, and closing the last window leaves it.
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification] {
             observers.append(
                 center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in

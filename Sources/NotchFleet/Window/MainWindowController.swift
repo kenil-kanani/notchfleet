@@ -2,6 +2,16 @@ import AppKit
 import NotchFleetKit
 import SwiftUI
 
+/// Shows one of NotchFleet's windows in front. NotchFleet joins the Dock first, with its
+/// menus, so the window has an app to belong to even when macOS doesn't let NotchFleet take
+/// focus, like right after a Keychain prompt. Closing the last window takes it out again.
+@MainActor
+func bringToFront(_ window: NSWindow) {
+    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate()
+}
+
 /// The parts of NotchFleet's window, in sidebar order.
 enum WindowPane: String, CaseIterable, Identifiable {
     case general
@@ -79,8 +89,7 @@ final class MainWindowController {
         if context.model.fleet.unseenResult == .failed { context.model.fleet.unseenResult = nil }
         let window = window ?? makeWindow()
         self.window = window
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        bringToFront(window)
     }
 
     private func makeWindow() -> NSWindow {

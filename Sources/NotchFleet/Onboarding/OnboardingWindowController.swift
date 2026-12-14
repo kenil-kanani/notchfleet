@@ -19,8 +19,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     /// Shows the window. The welcome page only shows until someone gets past it once.
     func show(sample: String? = nil) {
         if let window {
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
+            bringToFront(window)
             return
         }
         let model = OnboardingModel(connections: connections, startsWithWelcome: !preferences.hasSeenWelcome)
@@ -52,8 +51,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
         self.window = window
         self.model = model
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        bringToFront(window)
         // Don't start in the address field. This Mac is picked, and typing there unpicks it.
         Task { @MainActor in window.makeFirstResponder(nil) }
     }
