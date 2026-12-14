@@ -3,6 +3,19 @@
 Every release's notes. The section for a version is also what the GitHub release and the
 in-app update window show.
 
+## Unreleased
+
+### Changed
+
+- NotchFleet has no menu bar icon anymore. Open NotchFleet from Applications, Spotlight or
+  Launchpad, even while it runs, for its window: what's going on, your T3 Code sign-in,
+  Peek's settings, updates and About. It's laid out like T3 Code's settings.
+- While the window is open, NotchFleet sits in the Dock with its own menus, so **⌘,**,
+  **⌘W** and **⌘Q** work, and ⌘V pastes in the onboarding window.
+- Sparkle opens its own window when an update is out. The window's General pane offers it
+  too.
+- Peek's preview moved from the menu bar menu to the Peek pane.
+
 ## 0.1.0 - 2026-12-14
 
 The first release.

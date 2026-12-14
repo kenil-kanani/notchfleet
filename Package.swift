@@ -15,7 +15,7 @@ let package = Package(
     targets: [
         // Logic with no UI: Peek's looks, notch geometry and what needs you. Fully tested.
         .target(name: "NotchFleetKit"),
-        // The menu bar app: status item, Peek beside the notch and Settings.
+        // The app: Peek beside the notch, the cards, onboarding and NotchFleet's window.
         .executableTarget(
             name: "NotchFleet",
             dependencies: ["NotchFleetKit", .product(name: "Sparkle", package: "Sparkle")]

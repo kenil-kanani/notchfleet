@@ -9,12 +9,14 @@ import Sparkle
 /// Only `make release` adds the feed, so a development build never offers to replace itself.
 ///
 /// Sparkle asks people before it checks by itself, and only GitHub is contacted when it does.
-/// NotchFleet is a menu bar app, so a scheduled update never steals focus: the status menu
-/// shows "Install Update…" instead, and the update window opens when it's picked.
+/// NotchFleet has no menu bar icon and stays out of the Dock with its window closed, so
+/// Sparkle shows a scheduled update the way it does for background apps: its update window
+/// opens behind your other windows, or in front right after NotchFleet starts. Until you deal
+/// with it, the window's General pane offers it too.
 @MainActor
 @Observable
 final class Updater: NSObject {
-    /// The version waiting in the status menu, after a scheduled check found it.
+    /// The version a scheduled check found, until you look at it or the update session ends.
     private(set) var pendingVersion: String?
 
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
@@ -50,11 +52,11 @@ final class Updater: NSObject {
 extension Updater: SPUStandardUserDriverDelegate {
     nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
 
-    /// Lets Sparkle show the update right away only when NotchFleet already has focus.
+    /// Sparkle always shows the update window itself. There's no menu to put a reminder in.
     nonisolated func standardUserDriverShouldHandleShowingScheduledUpdate(
         _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
     ) -> Bool {
-        immediateFocus
+        true
     }
 
     nonisolated func standardUserDriverWillHandleShowingUpdate(
@@ -62,7 +64,7 @@ extension Updater: SPUStandardUserDriverDelegate {
     ) {
         let version = update.displayVersionString
         MainActor.assumeIsolated {
-            if !handleShowingUpdate, !state.userInitiated { pendingVersion = version }
+            if !state.userInitiated { pendingVersion = version }
         }
     }
 

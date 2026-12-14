@@ -7,7 +7,7 @@ enum NotchFleetMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        // A menu bar app: no Dock icon and no main menu.
+        // Out of the Dock until a window opens. Peek and the cards live in the notch.
         app.setActivationPolicy(.accessory)
         withExtendedLifetime(delegate) {
             app.run()
@@ -22,13 +22,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let controller = AppController(arguments: CommandLine.arguments)
         self.controller = controller
-        controller.showOnboardingIfNeeded(arguments: CommandLine.arguments)
+        controller.showWindowsAtLaunch(arguments: CommandLine.arguments, launchedAtLogin: Self.launchedAtLogin)
     }
 
-    /// Opening the app again, from Finder or Spotlight, opens Settings. A menu bar app has
-    /// no window of its own, so this is how people expect to find it.
+    /// Opening NotchFleet while it runs, from Finder, Spotlight or Launchpad, opens its window.
+    /// It has no menu bar icon, so this is the way in.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        controller?.showSettings()
+        controller?.showWindow()
         return false
+    }
+
+    /// Whether macOS opened NotchFleet as a login item, so it starts quietly in the notch.
+    private static var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+            event.eventID == kAEOpenApplication
+        else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 }

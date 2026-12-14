@@ -7,12 +7,11 @@ final class AppController {
     private let model: AppModel
     private let connections: ConnectionManager
     private let onboarding: OnboardingWindowController
-    private let settings: SettingsWindowController
-    private let statusItem: StatusItemController
+    private let window: MainWindowController
     private let peekPanel: PeekPanelController
     private let questions: NotchCardController
     private let updater: Updater
-    private var powerObserver: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
 
     init(arguments: [String]) {
         let preferences = Preferences()
@@ -30,56 +29,93 @@ final class AppController {
         let questions = NotchCardController(model: model, source: sample ?? connections.fleet)
         let onboarding = OnboardingWindowController(connections: connections, preferences: preferences)
         let updater = Updater()
-        let settings = SettingsWindowController(
-            preferences: preferences, connections: connections, updater: updater
-        ) {
-            onboarding.show()
-        }
+        let window = MainWindowController(
+            context: WindowContext(
+                model: model,
+                preferences: preferences,
+                connections: connections,
+                updater: updater,
+                connect: { onboarding.show() },
+                hasHiddenRequest: { questions.hasHiddenRequest },
+                showRequests: { questions.showHiddenRequests() }
+            ))
         self.model = model
         self.connections = connections
         self.onboarding = onboarding
-        self.settings = settings
+        self.window = window
         self.questions = questions
         self.updater = updater
-        statusItem = StatusItemController(
-            model: model,
-            updater: updater,
-            openSettings: { settings.show() },
-            connect: { onboarding.show() },
-            hasHiddenRequest: { questions.hasHiddenRequest },
-            showRequests: { questions.showHiddenRequests() }
-        )
         peekPanel = PeekPanelController(model: model)
+        var checkForUpdates: (@MainActor () -> Void)?
+        if updater.isAvailable {
+            checkForUpdates = { updater.checkForUpdates() }
+        }
+        NSApp.mainMenu = AppMenu.make(
+            AppMenu.Actions(showWindow: { pane in window.show(pane: pane) }, checkForUpdates: checkForUpdates))
         #if DEBUG
             sample?.start()
             if sample != nil, arguments.contains("--autoplay") { questions.autoplay() }
         #endif
 
-        powerObserver = NotificationCenter.default.addObserver(
-            forName: .NSProcessInfoPowerStateDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak model] _ in
-            MainActor.assumeIsolated {
-                model?.isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
-            }
+        let center = NotificationCenter.default
+        observers.append(
+            center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) {
+                [weak model] _ in
+                MainActor.assumeIsolated {
+                    model?.isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+                }
+            })
+        // Windows NotchFleet doesn't open itself, like Sparkle's, join the Dock when they take
+        // focus, and closing the last window leaves it.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification] {
+            observers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    // After the window finishes closing, so it no longer counts as open.
+                    Task { @MainActor in self?.updateDockPresence() }
+                })
         }
     }
 
-    /// Opens the onboarding window when there's no sign-in yet. `--preview` and `--card` skip it.
-    func showOnboardingIfNeeded(arguments: [String]) {
+    /// What opens when NotchFleet starts: the onboarding window without a sign-in, otherwise
+    /// NotchFleet's window, unless the Mac opened NotchFleet at login. `--preview` and
+    /// `--card` open neither.
+    func showWindowsAtLaunch(arguments: [String], launchedAtLogin: Bool) {
         #if DEBUG
             if let flag = arguments.firstIndex(of: "--onboarding"), arguments.indices.contains(flag + 1) {
                 return onboarding.show(sample: arguments[flag + 1])
             }
+            if let pane = WindowPane.launchOption(in: arguments) {
+                return window.show(pane: pane)
+            }
         #endif
-        if model.previewStatus == nil, !connections.staysConnected, connections.credential == nil {
+        guard model.previewStatus == nil, !connections.staysConnected else { return }
+        if connections.credential == nil {
             onboarding.show()
+        } else if !launchedAtLogin {
+            window.show()
         }
     }
 
-    func showSettings() {
-        settings.show()
+    /// Opening NotchFleet again, from Finder, Spotlight or Launchpad, opens its window.
+    func showWindow() {
+        if onboarding.isOpen {
+            onboarding.show()
+        } else {
+            window.show()
+        }
+    }
+
+    /// NotchFleet sits in the Dock, with its menus in the menu bar, only while one of its
+    /// windows is open. Peek and the cards in the notch never put it there.
+    private func updateDockPresence() {
+        // A minimized window counts, so its tile stays in the Dock.
+        let hasWindow = NSApp.windows.contains { window in
+            (window.isVisible || window.isMiniaturized) && !(window is NSPanel) && window.styleMask.contains(.titled)
+        }
+        let policy: NSApplication.ActivationPolicy = hasWindow ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        if policy == .regular { NSApp.activate() }
     }
 
     /// The value after a launch flag, like `--card single`.

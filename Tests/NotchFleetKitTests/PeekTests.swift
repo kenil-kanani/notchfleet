@@ -31,14 +31,14 @@ struct PeekTests {
         )
     }
 
-    // MARK: Menu bar
+    // MARK: Overall status
 
     @Test func idleWhenNothingIsGoingOn() {
-        #expect(Peek.menuBarStatus(for: fleet()) == .idle)
+        #expect(Peek.overallStatus(for: fleet()) == .idle)
     }
 
     @Test func workingWhileThreadsRun() {
-        #expect(Peek.menuBarStatus(for: fleet(running: 2)) == .working)
+        #expect(Peek.overallStatus(for: fleet(running: 2)) == .working)
     }
 
     @Test(arguments: [
@@ -47,24 +47,24 @@ struct PeekTests {
         (.guestRequest, .guestRequest),
     ])
     func showsTheOldestRequest(kind: AttentionItem.Kind, status: PeekStatus) {
-        #expect(Peek.menuBarStatus(for: fleet(waiting: [kind, .question], running: 1)) == status)
+        #expect(Peek.overallStatus(for: fleet(waiting: [kind, .question], running: 1)) == status)
     }
 
     @Test func requestsComeBeforeAFailure() {
-        #expect(Peek.menuBarStatus(for: fleet(waiting: [.approval], result: .failed)) == .approval)
+        #expect(Peek.overallStatus(for: fleet(waiting: [.approval], result: .failed)) == .approval)
     }
 
     @Test func aFailureComesBeforeWarnings() {
-        #expect(Peek.menuBarStatus(for: fleet(connection: .limited, result: .failed)) == .failed)
+        #expect(Peek.overallStatus(for: fleet(connection: .limited, result: .failed)) == .failed)
     }
 
     @Test func warningsComeBeforeFinishedRuns() {
-        #expect(Peek.menuBarStatus(for: fleet(connection: .signInEnding, result: .finished)) == .signInEnding)
-        #expect(Peek.menuBarStatus(for: fleet(connection: .limited, running: 1)) == .limited)
+        #expect(Peek.overallStatus(for: fleet(connection: .signInEnding, result: .finished)) == .signInEnding)
+        #expect(Peek.overallStatus(for: fleet(connection: .limited, running: 1)) == .limited)
     }
 
     @Test func finishedRunsShowUntilSeen() {
-        #expect(Peek.menuBarStatus(for: fleet(running: 1, result: .finished)) == .done)
+        #expect(Peek.overallStatus(for: fleet(running: 1, result: .finished)) == .done)
     }
 
     @Test(arguments: [
@@ -73,7 +73,7 @@ struct PeekTests {
         (.t3CodeNotRunning, .t3CodeNotRunning),
     ])
     func losingTheConnectionComesFirst(connection: FleetState.Connection, status: PeekStatus) {
-        #expect(Peek.menuBarStatus(for: fleet(connection: connection, waiting: [.question], result: .failed)) == status)
+        #expect(Peek.overallStatus(for: fleet(connection: connection, waiting: [.question], result: .failed)) == status)
     }
 
     // MARK: Beside the notch
