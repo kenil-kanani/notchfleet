@@ -3,6 +3,14 @@
 Every release's notes. The section for a version is also what the GitHub release and the
 in-app update window show.
 
+## Unreleased
+
+### Fixed
+
+- NotchFleet no longer keeps a CPU core busy whenever the notch has no card to show, which
+  is most of the time. macOS listed it under **Using Significant Energy**. It now uses about
+  none while it waits.
+
 ## 0.2.1 - 2026-12-14
 
 ### Changed

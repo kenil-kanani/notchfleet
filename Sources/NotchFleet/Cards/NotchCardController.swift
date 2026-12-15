@@ -203,9 +203,20 @@ final class NotchCardController {
         }
         if let next {
             show(next)
-        } else if let ended = model.endedRuns.next(at: now) {
+        } else if let ended = takeEndedRun(at: now) {
             showResult(ended)
         }
+    }
+
+    /// Takes the next result to show, and saves the queue only if that changed it.
+    ///
+    /// Every write to the queue calls `update()` again, even one that changes nothing, so
+    /// taking from it in place would keep calling `update()` while the queue sits empty.
+    private func takeEndedRun(at now: Date) -> EndedRun? {
+        var runs = model.endedRuns
+        let ended = runs.next(at: now)
+        if runs != model.endedRuns { model.endedRuns = runs }
+        return ended
     }
 
     /// Whether the card is on its way back into the notch.
