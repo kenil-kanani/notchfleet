@@ -5,6 +5,10 @@ import SwiftUI
 /// and slides back when it doesn't.
 struct PeekView: View {
     let model: AppModel
+    /// The pointer came onto Peek or left it.
+    var onHover: (Bool) -> Void = { _ in }
+    /// Peek was clicked.
+    var onClick: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -12,6 +16,12 @@ struct PeekView: View {
         ZStack(alignment: .topLeading) {
             if let status, let layout = model.layout {
                 PeekBody(status: status, layout: layout, animates: model.peekAnimates && !reduceMotion)
+                    .contentShape(Rectangle())
+                    .onHover(perform: onHover)
+                    .onTapGesture(perform: onClick)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint(Text("Shows what each of your agents is doing"))
+                    .accessibilityAction { onClick() }
                     .transition(
                         .move(edge: layout.hasNotch ? .leading : .top).combined(with: .opacity)
                     )

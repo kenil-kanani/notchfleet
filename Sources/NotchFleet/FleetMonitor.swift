@@ -27,6 +27,10 @@ final class FleetMonitor {
     /// Project names by ID, read once and again when a new project shows up.
     private var projectTitles: [String: String] = [:]
     private var projectsReadAt: Date?
+    /// When each run under way started, by run ID, read once each for the fleet view.
+    private var runStarts: [String: Date] = [:]
+    /// Runs already asked about, so one whose start can't be read isn't asked about again.
+    private var askedAboutRuns: Set<String> = []
     private var wakeObserver: (any NSObjectProtocol)?
 
     /// Called when T3 Code stops answering or refuses the sign-in, so the connection is checked.
@@ -75,6 +79,9 @@ final class FleetMonitor {
         threads = [:]
         projectTitles = [:]
         projectsReadAt = nil
+        runStarts = [:]
+        askedAboutRuns = []
+        model.activeThreads = []
         tracker.reset()
         model.fleet.unseenResult = nil
         model.endedRuns = EndedRuns()
@@ -197,6 +204,10 @@ final class FleetMonitor {
         guard !Task.isCancelled else { return Self.quietRefresh }
 
         threads = Dictionary(list.threads.map { ($0.threadID, $0) }, uniquingKeysWith: { _, last in last })
+        if model.activeThreads != list.threads { model.activeThreads = list.threads }
+        let liveRuns = Set(list.threads.compactMap(\.latestRunID))
+        runStarts = runStarts.filter { liveRuns.contains($0.key) }
+        askedAboutRuns.formIntersection(liveRuns)
         tracker.apply(list.threads, pendingQuestions: pendingQuestions, takenAt: takenAt)
         publish()
         return tracker.runningThreads > 0 || !tracker.attention.isEmpty ? Self.busyRefresh : Self.quietRefresh
@@ -273,6 +284,30 @@ final class FleetMonitor {
             return nil
         }
         return page.detail(ofRun: run.runID)
+    }
+
+    /// When a thread's run started, reading the thread once if the run is new. Nil when T3
+    /// Code doesn't say.
+    func runStart(threadID: String, runID: String) async -> Date? {
+        if let start = runStarts[runID] { return start }
+        guard let client, askedAboutRuns.insert(runID).inserted else { return nil }
+        let page: ThreadPage
+        do {
+            // Only the newest run matters, and none of the items.
+            page = try await client.callTool(
+                "t3_thread_read",
+                arguments: [
+                    "threadId": .string(threadID), "view": .string("messages"), "limit": .number(1),
+                    "runLimit": .number(1), "maxCharsPerItem": .number(200),
+                ]
+            )
+        } catch {
+            log.error("Reading when a run started: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+        let start = page.startedAt(ofRun: runID)
+        if let start { runStarts[runID] = start }
+        return start
     }
 
     /// The thread's project name, reading the project list if this project is new.

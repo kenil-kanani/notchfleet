@@ -16,6 +16,8 @@ protocol CardSource: AnyObject {
     /// What a run ended with, if T3 Code says.
     func runDetail(for run: EndedRun) async -> RunDetail?
     func projectTitle(for threadID: String) async -> String?
+    /// When a run under way started, if T3 Code says.
+    func runStart(threadID: String, runID: String) async -> Date?
 }
 
 extension FleetMonitor: CardSource {}
@@ -43,6 +45,9 @@ final class NotchCard {
         case confirmed(Confirmation)
         /// A run that finished or failed, for a few seconds.
         case result(RunCard)
+        /// Every thread that's working or waiting on you, while the pointer is on Peek or
+        /// the card.
+        case fleet
     }
 
     enum Confirmation: Equatable {
@@ -103,6 +108,14 @@ final class NotchCard {
     var anchor = CardAnchor.fallback
     /// How long a result stays. It stops while the pointer is on the card.
     var countdown: Countdown?
+    /// The fleet view's rows.
+    var fleet = FleetOverview()
+    /// Why the fleet view can't be trusted right now, like "Can't reach T3 Code".
+    var fleetNote: String?
+    /// When each run in the fleet view started, by run ID.
+    var runStarts: [String: Date] = [:]
+    /// Project titles by thread, for the fleet view's rows.
+    var projects: [String: String] = [:]
 
     var isShowingCard: Bool {
         guard isOpen else { return false }
@@ -126,6 +139,12 @@ final class NotchCardController {
     /// How long a result stays. A failure stays longer, since the agent has stopped.
     private static let finishedTime: TimeInterval = 4
     private static let failedTime: TimeInterval = 8
+    /// How long the pointer rests on Peek before the fleet view opens, so passing over it on
+    /// the way to the menu bar doesn't.
+    private static let fleetHoverDelay: Duration = .milliseconds(250)
+    /// How long the pointer can be off Peek and the card before the fleet view folds away,
+    /// so moving from one to the other doesn't close it.
+    private static let fleetLeaveDelay: Duration = .milliseconds(350)
 
     let card = NotchCard()
     private let model: AppModel
@@ -145,6 +164,17 @@ final class NotchCardController {
     private var projects: [String: String] = [:]
     private var work: Task<Void, Never>?
     private var wakeUp: Task<Void, Never>?
+    /// Where the pointer is, for opening and folding the fleet view.
+    private var pointerOnPeek = false
+    private var pointerOnCard = false
+    /// Whether the pointer has been on Peek or the fleet view since it opened. Until then,
+    /// like after a click from VoiceOver, it stays until it's dismissed.
+    private var fleetHadPointer = false
+    private var fleetOpening: Task<Void, Never>?
+    private var fleetClosing: Task<Void, Never>?
+    /// Runs and threads the fleet view already asked about.
+    private var askedRunStarts: Set<String> = []
+    private var askedProjects: Set<String> = []
 
     init(model: AppModel, source: any CardSource) {
         self.model = model
@@ -155,6 +185,11 @@ final class NotchCardController {
             _ = model.fleet.isPresenting
             // Outside the tracking pass, so only the queue is watched, not the card.
             Task { @MainActor in self?.update() }
+        }
+        trackChanges { [weak self] in
+            _ = model.activeThreads
+            _ = model.fleet
+            Task { @MainActor in self?.refreshFleet() }
         }
     }
 
@@ -189,6 +224,14 @@ final class NotchCardController {
                 }
                 return
             }
+        }
+        if card.phase == .fleet {
+            // Anything that needs you takes the notch from the fleet view. Results wait until
+            // it folds away, since they'd only interrupt.
+            let now = Date.now
+            let needsYou = requests.contains { hiddenUntil[$0.id].map { $0 <= now } ?? true }
+            if card.isOpen, needsYou || model.fleet.isPresenting { close() }
+            return
         }
         // The next card opens fresh from the notch once this one has folded away.
         guard !model.fleet.isPresenting, !isFolding else { return }
@@ -277,6 +320,7 @@ final class NotchCardController {
         Task { [weak self] in
             guard let self, let project = await source.projectTitle(for: threadID) else { return }
             projects[threadID] = project
+            card.projects[threadID] = project
             if (item?.threadID ?? run?.threadID) == threadID, card.isOpen { card.header.project = project }
         }
     }
@@ -361,9 +405,119 @@ final class NotchCardController {
         model.cardStatus =
             switch phase {
             case .result(let run): run.result == .failed ? .failed : .done
+            // Peek keeps showing how things are going.
+            case .fleet: nil
             default: item?.kind.peekStatus ?? .question
             }
         panel.show()
+    }
+
+    // MARK: Fleet view
+
+    /// The pointer came onto Peek or left it. Resting on it opens the fleet view.
+    func peekHovered(_ isHovering: Bool) {
+        if model.isPeekHovered != isHovering { model.isPeekHovered = isHovering }
+        pointerOnPeek = isHovering
+        fleetOpening?.cancel()
+        guard isHovering else {
+            pointerMoved()
+            return
+        }
+        fleetClosing?.cancel()
+        fleetHadPointer = true
+        let isFleetOpen = card.phase == .fleet && card.isOpen
+        guard canShowFleet, !isFleetOpen else { return }
+        fleetOpening = Task { [weak self] in
+            try? await Task.sleep(for: Self.fleetHoverDelay)
+            guard !Task.isCancelled, let self, pointerOnPeek, canShowFleet else { return }
+            showFleet()
+        }
+    }
+
+    /// Clicking Peek opens the fleet view right away, or folds it.
+    func peekClicked() {
+        fleetOpening?.cancel()
+        if card.phase == .fleet, card.isOpen {
+            close()
+        } else if canShowFleet {
+            showFleet()
+        }
+    }
+
+    /// The pointer came onto the fleet view or left it.
+    func fleetHovered(_ isHovering: Bool) {
+        pointerOnCard = isHovering
+        pointerMoved()
+    }
+
+    /// Opens a thread from the fleet view in T3 Code.
+    func openThread(_ threadID: String) {
+        T3CodeOpener.open(threadID: threadID, environmentID: source.machine?.machine?.environmentId)
+        if card.phase == .fleet { close() }
+    }
+
+    /// The fleet view opens only when the notch has nothing else to show, or again while
+    /// it's folding away.
+    private var canShowFleet: Bool {
+        guard item == nil, run == nil, !model.fleet.isPresenting else { return false }
+        return card.phase == .hidden || card.phase == .fleet
+    }
+
+    private func showFleet() {
+        work?.cancel()
+        fleetClosing?.cancel()
+        card.isTyping = false
+        card.form = nil
+        card.countdown = nil
+        card.header = NotchCard.Header(machine: source.machine?.machineName ?? "T3 Code")
+        // Projects that couldn't be named last time get another try.
+        askedProjects = askedProjects.filter { card.projects[$0] != nil }
+        fleetHadPointer = pointerOnPeek
+        open(.fleet)
+        refreshFleet()
+    }
+
+    /// Folds the fleet view once the pointer has left both Peek and the card for a moment.
+    private func pointerMoved() {
+        fleetClosing?.cancel()
+        if pointerOnPeek || pointerOnCard { fleetHadPointer = true }
+        guard card.phase == .fleet, card.isOpen, fleetHadPointer, !pointerOnPeek, !pointerOnCard else { return }
+        fleetClosing = Task { [weak self] in
+            try? await Task.sleep(for: Self.fleetLeaveDelay)
+            guard !Task.isCancelled, let self, card.phase == .fleet, !pointerOnPeek, !pointerOnCard else { return }
+            close()
+        }
+    }
+
+    /// Keeps the fleet view's rows in step with the thread list while it's open.
+    private func refreshFleet() {
+        guard card.phase == .fleet else { return }
+        let overview = FleetOverview(threads: model.activeThreads, attention: model.fleet.attention)
+        if card.fleet != overview { card.fleet = overview }
+        let note: String? =
+            switch model.fleet.connection {
+            case .connected, .signInEnding, .limited: nil
+            default: Peek.overallStatus(for: model.fleet).summary
+            }
+        if card.fleetNote != note { card.fleetNote = note }
+
+        let liveRuns = Set(overview.rows.compactMap(\.runID))
+        askedRunStarts.formIntersection(liveRuns)
+        let runStarts = card.runStarts.filter { liveRuns.contains($0.key) }
+        if runStarts.count != card.runStarts.count { card.runStarts = runStarts }
+        for row in overview.visibleRows {
+            if let runID = row.runID, askedRunStarts.insert(runID).inserted {
+                Task { [weak self] in
+                    guard let self, let start = await source.runStart(threadID: row.threadID, runID: runID) else {
+                        return
+                    }
+                    card.runStarts[runID] = start
+                }
+            }
+            if card.projects[row.threadID] == nil, askedProjects.insert(row.threadID).inserted {
+                fetchProject(for: row.threadID)
+            }
+        }
     }
 
     // MARK: Actions
@@ -410,9 +564,11 @@ final class NotchCardController {
         close()
     }
 
-    /// Esc: Later for a request, and away for a result.
+    /// Esc: Later for a request, and away for a result or the fleet view.
     func dismiss() {
-        if run != nil {
+        if card.phase == .fleet {
+            close()
+        } else if run != nil {
             markResultSeen()
             close()
         } else {
@@ -518,6 +674,10 @@ final class NotchCardController {
     private func close() {
         work?.cancel()
         countdownEnd?.cancel()
+        fleetOpening?.cancel()
+        fleetClosing?.cancel()
+        // The folding card lets clicks through, so it won't hear the pointer leave.
+        pointerOnCard = false
         item = nil
         run = nil
         card.isOpen = false

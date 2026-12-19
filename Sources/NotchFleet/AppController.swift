@@ -47,7 +47,8 @@ final class AppController {
         self.window = window
         self.questions = questions
         self.updater = updater
-        peekPanel = PeekPanelController(model: model)
+        peekPanel = PeekPanelController(
+            model: model, onHover: { questions.peekHovered($0) }, onClick: { questions.peekClicked() })
         var checkForUpdates: (@MainActor () -> Void)?
         if updater.isAvailable {
             checkForUpdates = { updater.checkForUpdates() }
@@ -60,6 +61,7 @@ final class AppController {
             ))
         #if DEBUG
             sample?.start()
+            if sample?.opensFleet == true { questions.peekClicked() }
             if sample != nil, arguments.contains("--autoplay") { questions.autoplay() }
         #endif
 

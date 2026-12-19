@@ -53,6 +53,25 @@ open dist/NotchFleet.app --args --preview question
 
 A launch with `--preview` doesn't connect to T3 Code, so it never asks for Keychain access.
 
+## The fleet view
+
+Point at Peek for a moment, or click it, and the notch opens into the fleet view: every main
+thread that's working or waiting on you, across all your projects.
+
+- Threads that need you come first, in the order they asked, then the ones working, then
+  the ones starting or queued.
+- Each row shows what the thread is doing, its title, project and model, and how long its
+  run has gone.
+- Click a row to open the thread in T3 Code.
+- The view stays while the pointer is on Peek or the card, and folds away a moment after it
+  leaves. **Esc** or another click on Peek folds it too.
+- A question or approval takes the notch over, as always. Finished runs wait until the view
+  folds away.
+- Pointing at Peek makes it look back at you.
+
+Subagents are left out, as everywhere else in NotchFleet. Peek only takes the pointer while
+it shows, so the menu bar under it works as before when it's hidden.
+
 ## Answering questions
 
 When an agent asks a question, a card grows out of the notch with T3 Code's own question

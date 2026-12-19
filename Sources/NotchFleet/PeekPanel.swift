@@ -2,7 +2,8 @@ import AppKit
 import NotchFleetKit
 import SwiftUI
 
-/// A borderless panel beside the notch that holds Peek. It never takes focus or clicks.
+/// A borderless panel beside the notch that holds Peek. It never takes focus. It takes the
+/// pointer only while Peek shows, so the menu bar under an empty panel keeps working.
 final class PeekPanel: NSPanel {
     convenience init() {
         self.init(
@@ -29,6 +30,11 @@ final class PeekPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Takes the first click, so clicking Peek works without NotchFleet being active.
+private final class PeekHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Keeps the panel on the right screen, in the right place.
 @MainActor
 final class PeekPanelController {
@@ -36,12 +42,24 @@ final class PeekPanelController {
     private let model: AppModel
     private var screenObserver: (any NSObjectProtocol)?
 
-    init(model: AppModel) {
+    /// - Parameters:
+    ///   - onHover: The pointer came onto Peek or left it.
+    ///   - onClick: Peek was clicked.
+    init(
+        model: AppModel, onHover: @escaping (Bool) -> Void = { _ in }, onClick: @escaping () -> Void = {}
+    ) {
         self.model = model
 
-        let host = NSHostingView(rootView: PeekView(model: model))
+        let host = PeekHostingView(rootView: PeekView(model: model, onHover: onHover, onClick: onClick))
         host.sizingOptions = []
         panel.contentView = host
+
+        trackChanges { [weak self] in
+            let isHidden = model.peekStatus == nil
+            self?.panel.ignoresMouseEvents = isHidden
+            // A Peek that slides away under the pointer never hears it leave.
+            if isHidden, model.isPeekHovered { Task { @MainActor in onHover(false) } }
+        }
 
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,

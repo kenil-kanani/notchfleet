@@ -83,6 +83,7 @@ A card grows out of the notch. Click the name you like and **Submit answer**, an
 | Feature | What it does |
 |---|---|
 | **Answer without switching windows** | Questions open in the notch with T3 Code's own layout: options with descriptions, a field for your own answer, and pages when one request holds several questions. Pick with **1**–**9**, send with **Return**. The card never takes the keyboard until you click it, and **Later** hides it for 5 minutes. |
+| **Every agent at a glance** | Point at Peek, or click it, and the notch opens into the fleet view: every thread that's working or waiting on you, with its project, model and how long its run has gone. Click one to open it in T3 Code. |
 | **Peek shows how your agents are doing** | Open eyes that look around while agents work, wide eyes for a question, round amber eyes for an approval, a glance for a guest, happy eyes when a run finishes, and a wince that stays until you've looked at a failure. |
 | **Requests go straight to the right thread** | Approvals, secrets, machine links and guest messages show what's waiting, and **Open in T3 Code** jumps to the exact thread. Secrets and pairing codes are never typed into NotchFleet. |
 | **Finished and failed runs, quietly** | A finished run shows the agent's last message and how long it ran, then folds away. A failed run says why it stopped, and Peek keeps wincing until you've looked. |
@@ -103,7 +104,7 @@ NotchFleet answers what T3 Code lets outside apps answer, and hands everything e
 
 ## Docs
 
-- [Using NotchFleet](docs/usage.md): connecting, Peek's looks, answering questions, requests, results, updates and privacy
+- [Using NotchFleet](docs/usage.md): connecting, Peek's looks, the fleet view, answering questions, requests, results, updates and privacy
 - [Building NotchFleet](docs/development.md): building from source, sample cards, tests, project layout and releases
 - [Changelog](CHANGELOG.md) and [privacy policy](https://notchfleet.app/privacy-policy)
 

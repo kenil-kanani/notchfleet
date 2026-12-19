@@ -17,6 +17,11 @@ final class AppModel {
     var cardStatus: PeekStatus?
     /// Runs that ended by themselves, waiting for their card.
     var endedRuns = EndedRuns()
+    /// Main and subagent threads that are doing something, from the latest thread list. The
+    /// fleet view lists them.
+    var activeThreads: [ThreadSummary] = []
+    /// Whether the pointer is on Peek, so it looks back.
+    var isPeekHovered = false
     /// Where Peek sits. `nil` when there's no screen to show it on.
     var layout: NotchLayout?
     var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -28,7 +33,7 @@ final class AppModel {
     /// What Peek shows beside the notch, or `nil` when it's hidden.
     var peekStatus: PeekStatus? {
         previewStatus ?? cardStatus
-            ?? Peek.status(for: fleet, hovered: false, visibility: preferences.peekVisibility)
+            ?? Peek.status(for: fleet, hovered: isPeekHovered, visibility: preferences.peekVisibility)
     }
 
     /// How everything is going, in one status. The window's General pane shows it.

@@ -186,8 +186,12 @@ private struct CardContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CardHeader(header: card.header)
+            if phase != .fleet {
+                CardHeader(header: card.header)
+            }
             switch phase {
+            case .fleet:
+                FleetBody(card: card, controller: controller)
             case .request(let request):
                 RequestBody(controller: controller, request: request)
             case .result(let run):
@@ -796,7 +800,7 @@ private struct CountdownBar: View {
 }
 
 /// A result stays while the pointer is on it. Clicking a finished one opens its thread, the
-/// way clicking a notification does.
+/// way clicking a notification does. The fleet view stays while the pointer is on it.
 private struct ResultGestures: ViewModifier {
     let phase: NotchCard.Phase
     let controller: NotchCardController
@@ -808,8 +812,149 @@ private struct ResultGestures: ViewModifier {
                 .onHover { controller.hover($0) }
                 .onTapGesture { if run.result == .finished { controller.openInT3Code() } }
                 .accessibilityAction(named: "Open in T3 Code") { controller.openInT3Code() }
+        } else if phase == .fleet {
+            content
+                .contentShape(Rectangle())
+                .onHover { controller.fleetHovered($0) }
         } else {
             content
+        }
+    }
+}
+
+// MARK: Fleet
+
+/// Every thread that's working or waiting on you, newest request first. Clicking a row opens
+/// the thread in T3 Code.
+private struct FleetBody: View {
+    let card: NotchCard
+    let controller: NotchCardController
+
+    var body: some View {
+        let fleet = card.fleet
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(T3.blue)
+                Text("Fleet").fontWeight(.medium).foregroundStyle(T3.text)
+                Text("·").foregroundStyle(T3.dim)
+                Text(card.header.machine).foregroundStyle(T3.secondary)
+                Spacer(minLength: 8)
+                if card.fleetNote == nil {
+                    Text(fleet.summary).foregroundStyle(T3.secondary).lineLimit(1)
+                }
+            }
+            .font(.system(size: 12))
+            .accessibilityElement(children: .combine)
+
+            if let note = card.fleetNote {
+                T3Note(text: note, color: T3.amber, symbol: "exclamationmark.triangle")
+            } else if fleet.rows.isEmpty {
+                Text("No agents are running. Peek perks up when one starts.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(T3.muted)
+                    .padding(.bottom, 2)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(fleet.visibleRows) { row in
+                        FleetRowView(
+                            row: row,
+                            project: card.projects[row.threadID],
+                            startedAt: row.runID.flatMap { card.runStarts[$0] }
+                        ) {
+                            controller.openThread(row.threadID)
+                        }
+                    }
+                }
+                if fleet.hiddenCount > 0 {
+                    Text("\(fleet.hiddenCount) more in T3 Code")
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.secondary)
+                        .padding(.horizontal, 8)
+                }
+            }
+        }
+    }
+}
+
+/// One thread: what it's doing, its title, project and model, and how long its run has gone.
+private struct FleetRowView: View {
+    let row: FleetRow
+    let project: String?
+    let startedAt: Date?
+    let open: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        let look = Self.look(row.state)
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: look.symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(look.color)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(T3.text)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(look.label).foregroundStyle(row.state.needsYou ? look.color : T3.secondary)
+                        if !meta.isEmpty {
+                            Text("·").foregroundStyle(T3.dim)
+                            Circle().fill(CardHeader.providerColor(row.providerInstanceID)).frame(width: 6, height: 6)
+                            Text(meta).foregroundStyle(T3.secondary)
+                        }
+                    }
+                    .font(.system(size: 11.5))
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let startedAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(RunTime.text(for: context.date.timeIntervalSince(startedAt)))
+                            .font(.system(size: 12))
+                            .foregroundStyle(T3.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(T3.muted)
+                    .opacity(isHovered ? 1 : 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white.opacity(isHovered ? 0.04 : 0))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help("Open in T3 Code")
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text("Opens the thread in T3 Code"))
+    }
+
+    private var meta: String {
+        [project, row.model.map(AgentNames.model)].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// T3 Code's colors and icons for each kind of wait, as on the cards.
+    private static func look(_ state: FleetRow.State) -> (label: String, color: Color, symbol: String) {
+        switch state {
+        case .question: ("Asked you a question", T3.indigo, "questionmark.bubble")
+        case .approval: ("Wants your approval", T3.amber, "checkmark.shield")
+        case .waiting: ("Waiting for you", T3.amber, "hourglass")
+        case .guestRequest: ("Guest message waiting", T3.pink, "person.crop.circle.badge.clock")
+        case .working: ("Working", T3.blue, "ellipsis.circle")
+        case .starting: ("Starting", T3.secondary, "clock")
+        case .queued: ("Queued", T3.secondary, "clock")
         }
     }
 }

@@ -3,6 +3,15 @@
 Every release's notes. The section for a version is also what the GitHub release and the
 in-app update window show.
 
+## Unreleased
+
+### Added
+
+- **The fleet view.** Point at Peek, or click it, and the notch opens into a list of every
+  thread that's working or waiting on you, with its project, model and how long its run has
+  gone. Threads that need you come first. Click one to open it in T3 Code.
+- Peek looks back at you when you point at it.
+
 ## 0.2.2 - 2026-12-15
 
 ### Fixed
