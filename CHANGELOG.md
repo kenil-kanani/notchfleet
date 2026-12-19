@@ -11,6 +11,9 @@ in-app update window show.
   thread that's working or waiting on you, with its project, model and how long its run has
   gone. Threads that need you come first. Click one to open it in T3 Code.
 - Peek looks back at you when you point at it.
+- **Reply from the Done card.** A finished run's card has a **Reply to …** field. Type the
+  agent's next step and press **Return** to send it as a new turn, without switching to T3
+  Code. The card stays while you reply.
 
 ## 0.2.2 - 2026-12-15
 

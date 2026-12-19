@@ -18,6 +18,8 @@ protocol CardSource: AnyObject {
     func projectTitle(for threadID: String) async -> String?
     /// When a run under way started, if T3 Code says.
     func runStart(threadID: String, runID: String) async -> Date?
+    /// Sends a message to a thread whose run finished. Returns once T3 Code has taken it.
+    func sendFollowUp(_ draft: FollowUpDraft, toThread threadID: String) async throws(MCPError)
 }
 
 extension FleetMonitor: CardSource {}
@@ -52,6 +54,8 @@ final class NotchCard {
 
     enum Confirmation: Equatable {
         case sent(to: String)
+        /// A reply from a Done card, which starts the agent's next turn.
+        case messageSent(to: String)
         case answeredElsewhere
         /// An approval, wait or guest message that was dealt with in T3 Code.
         case handledInT3Code
@@ -71,6 +75,24 @@ final class NotchCard {
     struct RunCard: Equatable {
         var result: FleetState.RunResult
         var detail: RunDetail?
+    }
+
+    /// A reply to a finished run, typed on its card.
+    struct FollowUp: Equatable {
+        enum Status: Equatable {
+            case editing
+            case sending
+            /// It didn't go through. The message is kept, with Retry.
+            case notSent(reason: String)
+        }
+
+        var draft = FollowUpDraft()
+        var status = Status.editing
+        /// Who it goes to, like Claude.
+        var agent: String
+
+        /// Whether it's being typed, sent or retried, so the card should stay.
+        var isUnderWay: Bool { draft.message != nil || status != .editing }
     }
 
     struct Header: Equatable {
@@ -108,6 +130,8 @@ final class NotchCard {
     var anchor = CardAnchor.fallback
     /// How long a result stays. It stops while the pointer is on the card.
     var countdown: Countdown?
+    /// The reply field on a Done card. Nil when this sign-in can't message the thread.
+    var followUp: FollowUp?
     /// The fleet view's rows.
     var fleet = FleetOverview()
     /// Why the fleet view can't be trusted right now, like "Can't reach T3 Code".
@@ -240,8 +264,8 @@ final class NotchCardController {
         scheduleWakeUp()
         let next = requests.first { hiddenUntil[$0.id] == nil }
         if run != nil {
-            // A result makes way for anything that needs you.
-            if next != nil { close() }
+            // A result makes way for anything that needs you, unless you're replying to it.
+            if next != nil, !isReplying { close() }
             return
         }
         if let next {
@@ -353,13 +377,14 @@ final class NotchCardController {
             guard !Task.isCancelled, run == ended else { return }
             var header = header(
                 threadID: ended.threadID, status: ended.result == .failed ? .failed : .finished,
-                at: ended.endedAt, project: projects[ended.threadID])
+                at: ended.endedAt, project: projects[ended.threadID], thread: ended.thread)
             if let duration = detail?.duration {
                 let time = RunTime.text(for: duration)
                 header.runTime = ended.result == .failed ? "stopped after \(time)" : time
             }
             card.header = header
             card.form = nil
+            card.followUp = followUp(for: ended)
             open(.result(NotchCard.RunCard(result: ended.result, detail: detail)))
             card.countdown = Countdown(
                 total: ended.result == .failed ? Self.failedTime : Self.finishedTime, startingAt: .now)
@@ -384,9 +409,10 @@ final class NotchCardController {
     }
 
     private func header(
-        threadID: String, status: NotchCard.Header.Status, at date: Date, project: String?
+        threadID: String, status: NotchCard.Header.Status, at date: Date, project: String?,
+        thread fallback: ThreadSummary? = nil
     ) -> NotchCard.Header {
-        let thread = source.threads[threadID]
+        let thread = source.threads[threadID] ?? fallback
         let title = thread?.title ?? ""
         return NotchCard.Header(
             status: status,
@@ -530,6 +556,11 @@ final class NotchCardController {
 
     /// The main button: the next question, send, or open T3 Code for what's finished there.
     func primaryAction() {
+        // Return in the reply field sends it, and never opens T3 Code by surprise.
+        if case .result = card.phase, let followUp = card.followUp, card.isTyping || followUp.draft.message != nil {
+            sendFollowUp()
+            return
+        }
         switch card.phase {
         case .request, .needsAccess, .unreadable, .result:
             openInT3Code()
@@ -584,6 +615,7 @@ final class NotchCardController {
 
     /// Holds a result on screen while the pointer is on it, so it can be read to the end.
     func hover(_ isHovering: Bool) {
+        pointerOnCard = isHovering
         guard run != nil, card.countdown != nil else { return }
         if isHovering {
             card.countdown?.pause(at: .now)
@@ -591,6 +623,79 @@ final class NotchCardController {
         } else {
             card.countdown?.resume(at: .now)
             scheduleCountdownEnd()
+        }
+    }
+
+    // MARK: Replying to a finished run
+
+    /// The reply field for a finished run, when this sign-in may message its thread. A
+    /// failed run is left to T3 Code, where the error can be read in full.
+    private func followUp(for ended: EndedRun) -> NotchCard.FollowUp? {
+        guard ended.result == .finished, let machine = source.machine else { return nil }
+        let thread = source.threads[ended.threadID] ?? ended.thread
+        // When only T3 Code can tell, offer it, and T3 Code says if it won't take it.
+        guard machine.access.canAnswer(runtimeMode: thread?.runtimeMode) != false else { return nil }
+        return NotchCard.FollowUp(agent: AgentNames.agent(provider: thread?.providerInstanceID))
+    }
+
+    /// Whether a reply is being typed or sent, so the card stays until it's done.
+    private var isReplying: Bool {
+        guard let followUp = card.followUp else { return false }
+        return card.isTyping || followUp.isUnderWay
+    }
+
+    /// The reply field took the keyboard. The card stays until the reply is sent or the
+    /// card is dismissed.
+    func startFollowUp() {
+        guard run != nil, card.followUp != nil else { return }
+        countdownEnd?.cancel()
+        card.countdown = nil
+    }
+
+    /// The reply field gave the keyboard back. With nothing typed, the card goes back to
+    /// leaving on its own, and makes way for anything that waited behind it.
+    func endFollowUp() {
+        guard run != nil, let followUp = card.followUp, !followUp.isUnderWay else { return }
+        var countdown = Countdown(total: Self.finishedTime, startingAt: .now)
+        // Still held while the pointer is on the card.
+        if pointerOnCard { countdown.pause(at: .now) }
+        card.countdown = countdown
+        scheduleCountdownEnd()
+        update()
+    }
+
+    /// Sends the reply as the thread's next turn.
+    func sendFollowUp() {
+        guard let run, var followUp = card.followUp, followUp.status != .sending, followUp.draft.message != nil
+        else { return }
+        followUp.status = .sending
+        card.followUp = followUp
+        let draft = followUp.draft
+        let machine = card.header.machine
+        work = Task { [weak self] in
+            guard let self else { return }
+            do throws(MCPError) {
+                try await source.sendFollowUp(draft, toThread: run.threadID)
+                log.info("Sent a reply from the notch")
+                guard self.run == run else { return }
+                card.isTyping = false
+                // Sent, so nothing holds the card any more.
+                card.followUp = nil
+                confirm(.messageSent(to: followUp.agent))
+            } catch {
+                guard self.run == run else { return }
+                log.error("Sending a reply: \(String(describing: error), privacy: .public)")
+                let failure = error.toolFailure
+                let reason =
+                    if failure?.isAccessTooLow == true {
+                        "T3 Code only takes messages from apps signed in at the thread's access level or higher. Reply in T3 Code."
+                    } else if failure != nil {
+                        "T3 Code didn't take your message, so it wasn't sent. It's kept here."
+                    } else {
+                        "Couldn't reach \(machine), so your message wasn't sent. It's kept here."
+                    }
+                card.followUp?.status = .notSent(reason: reason)
+            }
         }
     }
 
@@ -646,7 +751,7 @@ final class NotchCardController {
         card.isOpen = true
         model.cardStatus =
             switch confirmation {
-            case .sent: .done
+            case .sent, .messageSent: .done
             case .answeredElsewhere, .handledInT3Code: nil
             }
         panel.show()
@@ -688,6 +793,7 @@ final class NotchCardController {
             card.phase = .hidden
             card.form = nil
             card.countdown = nil
+            card.followUp = nil
             self?.update()
         }
     }

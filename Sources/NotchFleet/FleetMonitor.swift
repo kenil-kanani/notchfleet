@@ -139,7 +139,10 @@ final class FleetMonitor {
             show(result)
             // T3 Code's clock can run ahead of this Mac's, so a run never ends in the future.
             let endedAt = min(event.occurredAt ?? now, now)
-            model.endedRuns.add(EndedRun(threadID: threadID, runID: event.runID, result: result, endedAt: endedAt))
+            model.endedRuns.add(
+                EndedRun(
+                    threadID: threadID, runID: event.runID, result: result, endedAt: endedAt,
+                    thread: threads[threadID]))
         }
         if let threadID = event.threadID { askedAboutQuestions.remove(threadID) }
         publish()
@@ -240,6 +243,16 @@ final class FleetMonitor {
         // T3 Code took it, so the question is over even before its event arrives.
         tracker.resolve(requestID)
         publish()
+        refreshSoon()
+    }
+
+    /// Sends a message to a thread whose run finished, as its next turn. Returns once T3
+    /// Code has taken it.
+    func sendFollowUp(_ draft: FollowUpDraft, toThread threadID: String) async throws(MCPError) {
+        guard let client else { throw .unreachable }
+        guard let arguments = draft.arguments(threadID: threadID) else { return }
+        let _: JSONValue = try await client.callTool("t3_thread_send", arguments: arguments)
+        // The thread is working again, so Peek should know soon.
         refreshSoon()
     }
 

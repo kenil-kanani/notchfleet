@@ -86,7 +86,7 @@ A card grows out of the notch. Click the name you like and **Submit answer**, an
 | **Every agent at a glance** | Point at Peek, or click it, and the notch opens into the fleet view: every thread that's working or waiting on you, with its project, model and how long its run has gone. Click one to open it in T3 Code. |
 | **Peek shows how your agents are doing** | Open eyes that look around while agents work, wide eyes for a question, round amber eyes for an approval, a glance for a guest, happy eyes when a run finishes, and a wince that stays until you've looked at a failure. |
 | **Requests go straight to the right thread** | Approvals, secrets, machine links and guest messages show what's waiting, and **Open in T3 Code** jumps to the exact thread. Secrets and pairing codes are never typed into NotchFleet. |
-| **Finished and failed runs, quietly** | A finished run shows the agent's last message and how long it ran, then folds away. A failed run says why it stopped, and Peek keeps wincing until you've looked. |
+| **Finished and failed runs, quietly** | A finished run shows the agent's last message and how long it ran, then folds away. Reply right on the card to give the agent its next step. A failed run says why it stopped, and Peek keeps wincing until you've looked. |
 | **Built on T3 Code's documented MCP** | NotchFleet signs in on T3 Code's approval page at the access level you choose, hears about changes as they happen, and never reads T3 Code's private files. |
 | **Private by design** | No account, no analytics and no server of its own. Your sign-in stays in the macOS Keychain, and update checks share only NotchFleet's version. |
 
@@ -101,6 +101,7 @@ NotchFleet answers what T3 Code lets outside apps answer, and hands everything e
 | Needs a secret or a machine link | Shows what's asked for | ✓ Enter it |
 | Gets a message from a guest | Shows who sent it | ✓ Send or dismiss it |
 | Finishes or fails a run | ✓ One quiet card | ✓ |
+| Finishes and you have a next step | ✓ Reply from the card | ✓ |
 
 ## Docs
 
