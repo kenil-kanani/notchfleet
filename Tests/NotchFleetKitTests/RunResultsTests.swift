@@ -23,6 +23,16 @@ struct RunResultsTests {
         #expect(runs.next(at: start + 20) == nil)
     }
 
+    @Test func dropsARunYouAlreadyLookedAt() {
+        var runs = EndedRuns()
+        runs.add(run("a"))
+        runs.add(run("b"))
+        #expect(runs.contains(threadID: "a"))
+        runs.remove(threadID: "a")
+        #expect(!runs.contains(threadID: "a"))
+        #expect(runs.next(at: start) == run("b"))
+    }
+
     @Test func keepsOnlyEachThreadsLatestRun() {
         var runs = EndedRuns()
         runs.add(run("a"))

@@ -26,6 +26,9 @@ final class FleetMonitor {
     private(set) var threads: [String: ThreadSummary] = [:]
     /// Project names by ID, read once and again when a new project shows up.
     private var projectTitles: [String: String] = [:]
+    /// Each thread's project, kept after the thread leaves the active list, so runs ready for
+    /// review can still be named.
+    private var projectIDs: [String: String] = [:]
     private var projectsReadAt: Date?
     /// When each run under way started, by run ID, read once each for the fleet view.
     private var runStarts: [String: Date] = [:]
@@ -78,6 +81,7 @@ final class FleetMonitor {
         askedAboutQuestions = []
         threads = [:]
         projectTitles = [:]
+        projectIDs = [:]
         projectsReadAt = nil
         runStarts = [:]
         askedAboutRuns = []
@@ -85,6 +89,7 @@ final class FleetMonitor {
         tracker.reset()
         model.fleet.unseenResult = nil
         model.endedRuns = EndedRuns()
+        if !model.reviewList.isEmpty { model.reviewList = ReviewList() }
         publish()
     }
 
@@ -139,10 +144,10 @@ final class FleetMonitor {
             show(result)
             // T3 Code's clock can run ahead of this Mac's, so a run never ends in the future.
             let endedAt = min(event.occurredAt ?? now, now)
-            model.endedRuns.add(
-                EndedRun(
-                    threadID: threadID, runID: event.runID, result: result, endedAt: endedAt,
-                    thread: threads[threadID]))
+            let ended = EndedRun(
+                threadID: threadID, runID: event.runID, result: result, endedAt: endedAt, thread: threads[threadID])
+            model.endedRuns.add(ended)
+            model.reviewList.add(ended)
         }
         if let threadID = event.threadID { askedAboutQuestions.remove(threadID) }
         publish()
@@ -207,7 +212,12 @@ final class FleetMonitor {
         guard !Task.isCancelled else { return Self.quietRefresh }
 
         threads = Dictionary(list.threads.map { ($0.threadID, $0) }, uniquingKeysWith: { _, last in last })
+        for thread in list.threads { projectIDs[thread.threadID] = thread.projectID ?? projectIDs[thread.threadID] }
         if model.activeThreads != list.threads { model.activeThreads = list.threads }
+        // Saved only when it changed: every write updates the fleet view.
+        var review = model.reviewList
+        review.prune(activeThreads: list.threads, at: takenAt)
+        if review != model.reviewList { model.reviewList = review }
         let liveRuns = Set(list.threads.compactMap(\.latestRunID))
         runStarts = runStarts.filter { liveRuns.contains($0.key) }
         askedAboutRuns.formIntersection(liveRuns)
@@ -254,6 +264,31 @@ final class FleetMonitor {
         let _: JSONValue = try await client.callTool("t3_thread_send", arguments: arguments)
         // The thread is working again, so Peek should know soon.
         refreshSoon()
+    }
+
+    /// Stops a thread's run. Returns once T3 Code has taken it. With `runID`, a run that
+    /// started since can't be stopped by surprise.
+    func stopRun(threadID: String, runID: String?) async throws(MCPError) {
+        guard let client else { throw .unreachable }
+        var arguments: [String: JSONValue] = [
+            "threadId": .string(threadID), "clientRequestId": .string(UUID().uuidString),
+        ]
+        if let runID { arguments["runId"] = .string(runID) }
+        let _: JSONValue = try await client.callTool("t3_thread_interrupt", arguments: arguments)
+        refreshSoon()
+    }
+
+    /// What a thread's newest run is doing or did, for the thread view.
+    func threadActivity(threadID: String) async throws(MCPError) -> ThreadActivity {
+        guard let client else { throw .unreachable }
+        let page: ThreadPage = try await client.callTool(
+            "t3_thread_read",
+            arguments: [
+                "threadId": .string(threadID), "view": .string("activity"), "limit": .number(30),
+                "runLimit": .number(1), "maxCharsPerItem": .number(3000),
+            ]
+        )
+        return ThreadActivity(page: page)
     }
 
     /// What an approval or a wait asks for, from the thread's newest activity. Nil when it
@@ -325,7 +360,7 @@ final class FleetMonitor {
 
     /// The thread's project name, reading the project list if this project is new.
     func projectTitle(for threadID: String) async -> String? {
-        guard let projectID = threads[threadID]?.projectID else { return nil }
+        guard let projectID = threads[threadID]?.projectID ?? projectIDs[threadID] else { return nil }
         if let title = projectTitles[projectID] { return title }
         // Read at most once a minute, so a project that's gone isn't asked about forever.
         if let projectsReadAt, Date.now.timeIntervalSince(projectsReadAt) < 60 { return nil }

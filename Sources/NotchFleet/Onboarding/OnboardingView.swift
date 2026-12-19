@@ -306,7 +306,7 @@ private struct AccessPage: View {
 
             T3Note(
                 text:
-                    "NotchFleet only reads threads and sends your answers. It never starts, messages or stops agents, and it can't approve anything. The sign-in lasts 30 days and is kept in Keychain.",
+                    "NotchFleet reads your threads and acts only when you do: it sends your answers and messages, and stops a run when you click Stop. It never starts new threads, and it can't approve anything. The sign-in lasts 30 days and is kept in Keychain.",
                 symbol: "lock"
             )
         }

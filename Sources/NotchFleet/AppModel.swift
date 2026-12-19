@@ -17,6 +17,8 @@ final class AppModel {
     var cardStatus: PeekStatus?
     /// Runs that ended by themselves, waiting for their card.
     var endedRuns = EndedRuns()
+    /// Runs that ended by themselves and haven't been looked at, for the fleet view.
+    var reviewList = ReviewList()
     /// Main and subagent threads that are doing something, from the latest thread list. The
     /// fleet view lists them.
     var activeThreads: [ThreadSummary] = []

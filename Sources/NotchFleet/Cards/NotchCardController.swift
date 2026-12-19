@@ -18,8 +18,12 @@ protocol CardSource: AnyObject {
     func projectTitle(for threadID: String) async -> String?
     /// When a run under way started, if T3 Code says.
     func runStart(threadID: String, runID: String) async -> Date?
-    /// Sends a message to a thread whose run finished. Returns once T3 Code has taken it.
+    /// Sends a message to a thread as its next turn. Returns once T3 Code has taken it.
     func sendFollowUp(_ draft: FollowUpDraft, toThread threadID: String) async throws(MCPError)
+    /// What a thread's newest run is doing or did.
+    func threadActivity(threadID: String) async throws(MCPError) -> ThreadActivity
+    /// Stops a thread's run. Returns once T3 Code has taken it.
+    func stopRun(threadID: String, runID: String?) async throws(MCPError)
 }
 
 extension FleetMonitor: CardSource {}
@@ -47,15 +51,22 @@ final class NotchCard {
         case confirmed(Confirmation)
         /// A run that finished or failed, for a few seconds.
         case result(RunCard)
-        /// Every thread that's working or waiting on you, while the pointer is on Peek or
-        /// the card.
+        /// Every thread that's working or waiting on you, and runs ready for review, while the
+        /// pointer is on Peek or the card.
         case fleet
+        /// One thread from the fleet view up close: what its run is doing or did, with Reply
+        /// and Stop.
+        case detail
     }
 
     enum Confirmation: Equatable {
         case sent(to: String)
         /// A reply from a Done card, which starts the agent's next turn.
         case messageSent(to: String)
+        /// A message for a thread that's working, which waits for its turn to end.
+        case messageQueued(for: String)
+        /// A run stopped from the notch.
+        case stopped(String)
         case answeredElsewhere
         /// An approval, wait or guest message that was dealt with in T3 Code.
         case handledInT3Code
@@ -93,6 +104,38 @@ final class NotchCard {
 
         /// Whether it's being typed, sent or retried, so the card should stay.
         var isUnderWay: Bool { draft.message != nil || status != .editing }
+    }
+
+    /// One thread up close, opened from the fleet view.
+    struct ThreadDetail: Equatable {
+        enum Stop: Equatable {
+            case idle
+            /// Stop was clicked once. Clicking again stops the run.
+            case confirming
+            case stopping
+            /// T3 Code didn't stop it.
+            case notStopped(reason: String)
+        }
+
+        var row: FleetRow
+        /// Nil until the thread has been read.
+        var activity: ThreadActivity?
+        /// Why the thread couldn't be read.
+        var readError: String?
+        /// Steps opened to show their output.
+        var expanded: Set<String> = []
+        var stop = Stop.idle
+        /// Whether this sign-in may message and stop the thread. When only T3 Code can tell,
+        /// it's offered, and T3 Code says if it won't.
+        var canAct = false
+        /// The reply field. Nil when this sign-in can't message the thread.
+        var reply: FollowUp?
+
+        /// Whether a reply or a stop is under way, so the view stays while the pointer is away.
+        var isBusy: Bool { reply?.isUnderWay == true || stop == .confirming || stop == .stopping }
+
+        /// Whether Stop is offered: a run is under way and this sign-in may stop it.
+        var canStop: Bool { canAct && (row.state == .working || row.state == .starting) }
     }
 
     struct Header: Equatable {
@@ -134,6 +177,8 @@ final class NotchCard {
     var followUp: FollowUp?
     /// The fleet view's rows.
     var fleet = FleetOverview()
+    /// The thread opened from the fleet view.
+    var detail: ThreadDetail?
     /// Why the fleet view can't be trusted right now, like "Can't reach T3 Code".
     var fleetNote: String?
     /// When each run in the fleet view started, by run ID.
@@ -169,6 +214,10 @@ final class NotchCardController {
     /// How long the pointer can be off Peek and the card before the fleet view folds away,
     /// so moving from one to the other doesn't close it.
     private static let fleetLeaveDelay: Duration = .milliseconds(350)
+    /// How often an open thread is read again while its run is under way.
+    private static let detailRefresh: Duration = .seconds(3)
+    /// How long a first click on Stop waits for the second.
+    private static let stopConfirmTime: Duration = .seconds(4)
 
     let card = NotchCard()
     private let model: AppModel
@@ -199,6 +248,10 @@ final class NotchCardController {
     /// Runs and threads the fleet view already asked about.
     private var askedRunStarts: Set<String> = []
     private var askedProjects: Set<String> = []
+    /// Reads the open thread, again and again while its run is under way.
+    private var detailLoader: Task<Void, Never>?
+    /// Puts Stop back if the second click doesn't come.
+    private var stopReset: Task<Void, Never>?
 
     init(model: AppModel, source: any CardSource) {
         self.model = model
@@ -213,6 +266,7 @@ final class NotchCardController {
         trackChanges { [weak self] in
             _ = model.activeThreads
             _ = model.fleet
+            _ = model.reviewList
             Task { @MainActor in self?.refreshFleet() }
         }
     }
@@ -249,12 +303,13 @@ final class NotchCardController {
                 return
             }
         }
-        if card.phase == .fleet {
-            // Anything that needs you takes the notch from the fleet view. Results wait until
-            // it folds away, since they'd only interrupt.
+        if isFleetLike {
+            // Anything that needs you takes the notch from the fleet view, unless you're in the
+            // middle of a reply or a stop there. Results wait until it folds away, since
+            // they'd only interrupt.
             let now = Date.now
             let needsYou = requests.contains { hiddenUntil[$0.id].map { $0 <= now } ?? true }
-            if card.isOpen, needsYou || model.fleet.isPresenting { close() }
+            if card.isOpen, needsYou || model.fleet.isPresenting, !isDetailBusy { close() }
             return
         }
         // The next card opens fresh from the notch once this one has folded away.
@@ -432,7 +487,7 @@ final class NotchCardController {
             switch phase {
             case .result(let run): run.result == .failed ? .failed : .done
             // Peek keeps showing how things are going.
-            case .fleet: nil
+            case .fleet, .detail: nil
             default: item?.kind.peekStatus ?? .question
             }
         panel.show()
@@ -451,7 +506,7 @@ final class NotchCardController {
         }
         fleetClosing?.cancel()
         fleetHadPointer = true
-        let isFleetOpen = card.phase == .fleet && card.isOpen
+        let isFleetOpen = isFleetLike && card.isOpen
         guard canShowFleet, !isFleetOpen else { return }
         fleetOpening = Task { [weak self] in
             try? await Task.sleep(for: Self.fleetHoverDelay)
@@ -463,7 +518,7 @@ final class NotchCardController {
     /// Clicking Peek opens the fleet view right away, or folds it.
     func peekClicked() {
         fleetOpening?.cancel()
-        if card.phase == .fleet, card.isOpen {
+        if isFleetLike, card.isOpen {
             close()
         } else if canShowFleet {
             showFleet()
@@ -476,29 +531,89 @@ final class NotchCardController {
         pointerMoved()
     }
 
+    /// A row in the fleet view was clicked. Something that needs you opens its card, and
+    /// anything else opens up close in the notch.
+    func selectRow(_ row: FleetRow) {
+        if row.state.needsYou {
+            showRequest(inThread: row.threadID)
+        } else {
+            showDetail(row)
+        }
+    }
+
     /// Opens a thread from the fleet view in T3 Code.
-    func openThread(_ threadID: String) {
-        T3CodeOpener.open(threadID: threadID, environmentID: source.machine?.machine?.environmentId)
-        if card.phase == .fleet { close() }
+    func openThread(_ row: FleetRow) {
+        T3CodeOpener.open(threadID: row.threadID, environmentID: source.machine?.machine?.environmentId)
+        markReviewed(row.threadID)
+        if isFleetLike { close() }
+    }
+
+    /// Takes a run out of Ready for review without opening it.
+    func clearReview(_ row: FleetRow) {
+        markReviewed(row.threadID)
+    }
+
+    /// Empties Ready for review. Their cards won't show either.
+    func clearReview() {
+        guard !model.reviewList.isEmpty else { return }
+        for ended in model.reviewList.runs where model.endedRuns.contains(threadID: ended.threadID) {
+            model.endedRuns.remove(threadID: ended.threadID)
+        }
+        model.reviewList.removeAll()
+        if model.fleet.unseenResult == .failed { model.fleet.unseenResult = nil }
+    }
+
+    /// You've looked at a thread's ended run, so it leaves Ready for review, its card won't
+    /// show, and Peek stops wincing if it failed. Each is saved only if it changes, since
+    /// this runs while the fleet view follows them.
+    private func markReviewed(_ threadID: String) {
+        if model.endedRuns.contains(threadID: threadID) { model.endedRuns.remove(threadID: threadID) }
+        guard let ended = model.reviewList.runs.first(where: { $0.threadID == threadID }) else { return }
+        model.reviewList.remove(threadID: threadID)
+        if ended.result == .failed, model.fleet.unseenResult == .failed { model.fleet.unseenResult = nil }
+    }
+
+    /// Shows a request's card again, even one put off with Later. When none is in the queue
+    /// yet, the thread opens in T3 Code.
+    private func showRequest(inThread threadID: String) {
+        guard let request = model.fleet.attention.items.first(where: { $0.threadID == threadID }) else {
+            T3CodeOpener.open(threadID: threadID, environmentID: source.machine?.machine?.environmentId)
+            close()
+            return
+        }
+        hiddenUntil[request.id] = nil
+        // The fleet view folds away, and the card opens fresh from the notch.
+        close()
+    }
+
+    /// Whether the fleet view, or a thread opened from it, is in the notch.
+    private var isFleetLike: Bool { card.phase == .fleet || card.phase == .detail }
+
+    /// Whether a reply or a stop is under way in the thread view, so it stays.
+    private var isDetailBusy: Bool {
+        card.phase == .detail && (card.isTyping || card.detail?.isBusy == true)
     }
 
     /// The fleet view opens only when the notch has nothing else to show, or again while
     /// it's folding away.
     private var canShowFleet: Bool {
         guard item == nil, run == nil, !model.fleet.isPresenting else { return false }
-        return card.phase == .hidden || card.phase == .fleet
+        return card.phase == .hidden || isFleetLike
     }
 
     private func showFleet() {
         work?.cancel()
         fleetClosing?.cancel()
+        detailLoader?.cancel()
+        stopReset?.cancel()
         card.isTyping = false
         card.form = nil
         card.countdown = nil
         card.header = NotchCard.Header(machine: source.machine?.machineName ?? "T3 Code")
         // Projects that couldn't be named last time get another try.
         askedProjects = askedProjects.filter { card.projects[$0] != nil }
-        fleetHadPointer = pointerOnPeek
+        // Back from a thread, the pointer is already on the card.
+        fleetHadPointer = pointerOnPeek || pointerOnCard
         open(.fleet)
         refreshFleet()
     }
@@ -507,19 +622,31 @@ final class NotchCardController {
     private func pointerMoved() {
         fleetClosing?.cancel()
         if pointerOnPeek || pointerOnCard { fleetHadPointer = true }
-        guard card.phase == .fleet, card.isOpen, fleetHadPointer, !pointerOnPeek, !pointerOnCard else { return }
+        guard isFleetLike, card.isOpen, fleetHadPointer, !pointerOnPeek, !pointerOnCard, !isDetailBusy else {
+            return
+        }
         fleetClosing = Task { [weak self] in
             try? await Task.sleep(for: Self.fleetLeaveDelay)
-            guard !Task.isCancelled, let self, card.phase == .fleet, !pointerOnPeek, !pointerOnCard else { return }
+            guard !Task.isCancelled, let self, isFleetLike, !pointerOnPeek, !pointerOnCard, !isDetailBusy else {
+                return
+            }
             close()
         }
     }
 
-    /// Keeps the fleet view's rows in step with the thread list while it's open.
+    /// Keeps the fleet view's rows, and the open thread's, in step with the thread list.
     private func refreshFleet() {
-        guard card.phase == .fleet else { return }
-        let overview = FleetOverview(threads: model.activeThreads, attention: model.fleet.attention)
+        guard isFleetLike else { return }
+        let overview = FleetOverview(
+            threads: model.activeThreads, attention: model.fleet.attention, review: model.reviewList.runs)
         if card.fleet != overview { card.fleet = overview }
+        if let detail = card.detail, card.phase == .detail,
+            let row = overview.rows.first(where: { $0.threadID == detail.row.threadID }), row != detail.row
+        {
+            card.detail?.row = row
+            // Watching a run end is looking at it.
+            if row.state.isEnded, !detail.row.state.isEnded { markReviewed(row.threadID) }
+        }
         let note: String? =
             switch model.fleet.connection {
             case .connected, .signInEnding, .limited: nil
@@ -556,6 +683,10 @@ final class NotchCardController {
 
     /// The main button: the next question, send, or open T3 Code for what's finished there.
     func primaryAction() {
+        if card.phase == .detail {
+            if let reply = card.detail?.reply, card.isTyping || reply.draft.message != nil { sendDetailReply() }
+            return
+        }
         // Return in the reply field sends it, and never opens T3 Code by surprise.
         if case .result = card.phase, let followUp = card.followUp, card.isTyping || followUp.draft.message != nil {
             sendFollowUp()
@@ -595,10 +726,13 @@ final class NotchCardController {
         close()
     }
 
-    /// Esc: Later for a request, and away for a result or the fleet view.
+    /// Esc: Later for a request, back to the fleet from a thread, and away for a result or the
+    /// fleet view.
     func dismiss() {
         if card.phase == .fleet {
             close()
+        } else if card.phase == .detail {
+            backToFleet()
         } else if run != nil {
             markResultSeen()
             close()
@@ -610,7 +744,9 @@ final class NotchCardController {
     /// Dismissing or opening a failure means you've seen it, so Peek stops wincing. A card
     /// that leaves on its own might not have been seen, so Peek keeps it.
     private func markResultSeen() {
-        if run?.result == .failed, model.fleet.unseenResult == .failed { model.fleet.unseenResult = nil }
+        guard let run else { return }
+        markReviewed(run.threadID)
+        if run.result == .failed, model.fleet.unseenResult == .failed { model.fleet.unseenResult = nil }
     }
 
     /// Holds a result on screen while the pointer is on it, so it can be read to the end.
@@ -677,6 +813,7 @@ final class NotchCardController {
             do throws(MCPError) {
                 try await source.sendFollowUp(draft, toThread: run.threadID)
                 log.info("Sent a reply from the notch")
+                markReviewed(run.threadID)
                 guard self.run == run else { return }
                 card.isTyping = false
                 // Sent, so nothing holds the card any more.
@@ -685,17 +822,174 @@ final class NotchCardController {
             } catch {
                 guard self.run == run else { return }
                 log.error("Sending a reply: \(String(describing: error), privacy: .public)")
-                let failure = error.toolFailure
-                let reason =
-                    if failure?.isAccessTooLow == true {
-                        "T3 Code only takes messages from apps signed in at the thread's access level or higher. Reply in T3 Code."
-                    } else if failure != nil {
-                        "T3 Code didn't take your message, so it wasn't sent. It's kept here."
-                    } else {
-                        "Couldn't reach \(machine), so your message wasn't sent. It's kept here."
-                    }
-                card.followUp?.status = .notSent(reason: reason)
+                card.followUp?.status = .notSent(reason: Self.replyFailure(error, machine: machine))
             }
+        }
+    }
+
+    /// Why a reply wasn't sent, for the card.
+    private static func replyFailure(_ error: MCPError, machine: String) -> String {
+        let failure = error.toolFailure
+        if failure?.isAccessTooLow == true {
+            return
+                "T3 Code only takes messages from apps signed in at the thread's access level or higher. Reply in T3 Code."
+        } else if failure != nil {
+            return "T3 Code didn't take your message, so it wasn't sent. It's kept here."
+        }
+        return "Couldn't reach \(machine), so your message wasn't sent. It's kept here."
+    }
+
+    // MARK: A thread up close
+
+    /// Opens a thread up close: what its run is doing or did, with Reply and Stop.
+    private func showDetail(_ row: FleetRow) {
+        detailLoader?.cancel()
+        stopReset?.cancel()
+        fleetClosing?.cancel()
+        work?.cancel()
+        card.isTyping = false
+        let thread = source.threads[row.threadID]
+        let canAct =
+            source.machine?.access.canAnswer(runtimeMode: row.runtimeMode ?? thread?.runtimeMode) != false
+            && source.machine != nil
+        card.detail = NotchCard.ThreadDetail(
+            row: row, canAct: canAct,
+            reply: canAct ? NotchCard.FollowUp(agent: AgentNames.agent(provider: row.providerInstanceID)) : nil)
+        // Opening an ended run is reviewing it.
+        if row.state.isEnded { markReviewed(row.threadID) }
+        open(.detail)
+        loadDetail()
+    }
+
+    /// Goes back from a thread to the fleet view.
+    func backToFleet() {
+        guard card.phase == .detail else { return }
+        showFleet()
+    }
+
+    /// Reads the open thread now, and again every few seconds while its run is under way.
+    private func loadDetail() {
+        guard let threadID = card.detail?.row.threadID else { return }
+        detailLoader?.cancel()
+        detailLoader = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, card.phase == .detail, card.detail?.row.threadID == threadID else { return }
+                do throws(MCPError) {
+                    let activity = try await source.threadActivity(threadID: threadID)
+                    guard !Task.isCancelled, card.detail?.row.threadID == threadID else { return }
+                    if card.detail?.activity != activity { card.detail?.activity = activity }
+                    if card.detail?.readError != nil { card.detail?.readError = nil }
+                } catch {
+                    guard !Task.isCancelled, card.detail?.row.threadID == threadID else { return }
+                    log.error("Reading a thread: \(String(describing: error), privacy: .public)")
+                    if card.detail?.activity == nil {
+                        card.detail?.readError = "NotchFleet couldn't read this thread. Open it in T3 Code."
+                    }
+                }
+                // An ended run won't change, so it's read once more after it ends, then left.
+                guard card.detail?.row.state.isEnded == false else { return }
+                try? await Task.sleep(for: Self.detailRefresh)
+            }
+        }
+    }
+
+    /// Shows or hides a step's output.
+    func toggleStep(_ id: String) {
+        guard card.phase == .detail, card.detail != nil else { return }
+        if card.detail?.expanded.contains(id) == true {
+            card.detail?.expanded.remove(id)
+        } else {
+            card.detail?.expanded.insert(id)
+        }
+    }
+
+    /// The reply field took or gave back the keyboard. With nothing typed, the view goes back
+    /// to folding when the pointer leaves, and makes way for anything that waited.
+    func detailTypingChanged(_ isTyping: Bool) {
+        card.isTyping = isTyping
+        guard !isTyping else {
+            fleetClosing?.cancel()
+            return
+        }
+        pointerMoved()
+        update()
+    }
+
+    /// Sends the reply as the thread's next turn. While a run is under way, it waits for the
+    /// run to end instead of steering it.
+    func sendDetailReply() {
+        guard card.phase == .detail, let detail = card.detail, var reply = detail.reply, reply.status != .sending,
+            reply.draft.message != nil
+        else { return }
+        reply.status = .sending
+        card.detail?.reply = reply
+        let row = detail.row
+        let draft = reply.draft
+        let agent = reply.agent
+        let machine = source.machine?.machineName ?? "T3 Code"
+        work = Task { [weak self] in
+            guard let self else { return }
+            do throws(MCPError) {
+                try await source.sendFollowUp(draft, toThread: row.threadID)
+                log.info("Sent a message from the thread view")
+                markReviewed(row.threadID)
+                guard card.detail?.row.threadID == row.threadID else { return }
+                card.isTyping = false
+                detailLoader?.cancel()
+                confirm(row.state.section == .working ? .messageQueued(for: agent) : .messageSent(to: agent))
+            } catch {
+                guard card.detail?.row.threadID == row.threadID else { return }
+                log.error("Sending a message: \(String(describing: error), privacy: .public)")
+                card.detail?.reply?.status = .notSent(reason: Self.replyFailure(error, machine: machine))
+            }
+        }
+    }
+
+    /// Stop asks once: the first click arms it, and a second click within a few seconds
+    /// stops the run.
+    func stopDetailRun() {
+        guard card.phase == .detail, let detail = card.detail, detail.canStop else { return }
+        switch detail.stop {
+        case .idle, .notStopped:
+            card.detail?.stop = .confirming
+            stopReset?.cancel()
+            stopReset = Task { [weak self] in
+                try? await Task.sleep(for: Self.stopConfirmTime)
+                guard !Task.isCancelled, let self, card.detail?.stop == .confirming else { return }
+                card.detail?.stop = .idle
+                pointerMoved()
+            }
+        case .confirming:
+            stopReset?.cancel()
+            card.detail?.stop = .stopping
+            let row = detail.row
+            let agent = AgentNames.agent(provider: row.providerInstanceID)
+            let machine = source.machine?.machineName ?? "T3 Code"
+            work = Task { [weak self] in
+                guard let self else { return }
+                do throws(MCPError) {
+                    try await source.stopRun(threadID: row.threadID, runID: row.runID)
+                    log.info("Stopped a run from the notch")
+                    guard card.detail?.row.threadID == row.threadID else { return }
+                    detailLoader?.cancel()
+                    confirm(.stopped(agent))
+                } catch {
+                    guard card.detail?.row.threadID == row.threadID else { return }
+                    log.error("Stopping a run: \(String(describing: error), privacy: .public)")
+                    let failure = error.toolFailure
+                    let reason =
+                        if failure?.isAccessTooLow == true {
+                            "T3 Code only lets apps signed in at the thread's access level or higher stop a run. Stop it in T3 Code."
+                        } else if failure != nil {
+                            "T3 Code didn't stop the run. Try again, or stop it in T3 Code."
+                        } else {
+                            "Couldn't reach \(machine), so the run wasn't stopped."
+                        }
+                    card.detail?.stop = .notStopped(reason: reason)
+                }
+            }
+        case .stopping:
+            break
         }
     }
 
@@ -751,8 +1045,8 @@ final class NotchCardController {
         card.isOpen = true
         model.cardStatus =
             switch confirmation {
-            case .sent, .messageSent: .done
-            case .answeredElsewhere, .handledInT3Code: nil
+            case .sent, .messageSent, .messageQueued: .done
+            case .answeredElsewhere, .handledInT3Code, .stopped: nil
             }
         panel.show()
         work = Task { [weak self] in
@@ -781,6 +1075,8 @@ final class NotchCardController {
         countdownEnd?.cancel()
         fleetOpening?.cancel()
         fleetClosing?.cancel()
+        detailLoader?.cancel()
+        stopReset?.cancel()
         // The folding card lets clicks through, so it won't hear the pointer leave.
         pointerOnCard = false
         item = nil
@@ -794,6 +1090,7 @@ final class NotchCardController {
             card.form = nil
             card.countdown = nil
             card.followUp = nil
+            card.detail = nil
             self?.update()
         }
     }

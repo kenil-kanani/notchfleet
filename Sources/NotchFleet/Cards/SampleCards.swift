@@ -15,8 +15,10 @@
             case finished, failed, limit, unsentreply
             /// An approval, a question, a guest message and a finished run at once.
             case queue
-            /// Five agents at once, in the fleet view under the notch.
+            /// Five agents at once, and two runs ready for review, in the fleet view under the notch.
             case fleet
+            /// A working thread opened from the fleet view, with its steps, Reply and Stop.
+            case thread
 
             /// How the run ended, for result samples.
             var result: FleetState.RunResult? {
@@ -79,12 +81,16 @@
         }
 
         /// Whether the sample is the fleet view, which opens as if Peek had been clicked.
-        var opensFleet: Bool { sample == .fleet }
+        var opensFleet: Bool { sample == .fleet || sample == .thread }
+
+        /// The thread the sample opens up close, as if its row had been clicked.
+        var opensThread: String? { sample == .thread ? "f-1" : nil }
 
         /// Puts the sample in the queue, as if an agent had just asked or a run had just ended.
         func start() {
-            if sample == .fleet {
+            if sample == .fleet || sample == .thread {
                 model.activeThreads = Self.fleetThreads
+                for run in Self.reviewRuns { model.reviewList.add(run) }
                 return
             }
             if let result = sample.result {
@@ -167,10 +173,74 @@
 
         func projectTitle(for threadID: String) async -> String? {
             switch threadID {
-            case "f-2", "f-5": "acme/api"
+            case "f-2", "f-5", "r-2": "acme/api"
             case "f-4": "notchfleet"
             default: "acme/web"
             }
+        }
+
+        func threadActivity(threadID: String) async throws(MCPError) -> ThreadActivity {
+            try? await Task.sleep(for: .milliseconds(250))
+            switch threadID {
+            case "r-1":
+                return ThreadActivity(
+                    steps: [
+                        ActivityStep(
+                            id: "s-1", kind: .command, status: .done, title: "swift test",
+                            output: "Building for debugging...\nBuild complete!\n✔ Test run with 167 tests passed"),
+                        ActivityStep(
+                            id: "s-2", kind: .fileChange, status: .done, title: "Package.swift", place: "notchfleet",
+                            output: "@@ -1 +1 @@\n-// swift-tools-version: 6.3\n+// swift-tools-version: 6.4",
+                            additions: 1, deletions: 1),
+                    ],
+                    message: "Bumped the Swift tools version to 6.4. All 167 tests pass.",
+                    changedFiles: [ChangedFile(path: "Package.swift", additions: 1, deletions: 1)])
+            case "r-2":
+                return ThreadActivity(
+                    steps: [
+                        ActivityStep(
+                            id: "s-1", kind: .command, status: .failed, title: "pnpm build",
+                            output: "error TS2322: Type 'ReactNode' is not assignable to type 'Element'.\nExit code 2"),
+                        ActivityStep(
+                            id: "s-2", kind: .error, status: .failed, title: "Provider error",
+                            output: "The provider returned an error: overloaded. Try again in a minute."),
+                    ])
+            default:
+                let testOutput = (1...14).map { "  ✓ checkout applies coupon (run \($0))" }.joined(separator: "\n")
+                return ThreadActivity(
+                    steps: [
+                        ActivityStep(
+                            id: "s-1", kind: .command, status: .failed, title: "pnpm test --filter checkout",
+                            output: "  ✗ checkout applies coupon\n    Expected 90, received 100\n1 failed, 41 passed"),
+                        ActivityStep(id: "s-2", kind: .tool, status: .done, title: "Read checkout.ts"),
+                        ActivityStep(
+                            id: "s-3", kind: .fileChange, status: .done, title: "checkout.ts", place: "src/cart",
+                            output: """
+                                @@ -40,7 +40,8 @@ export async function checkout(cart: Cart) {
+                                -  const coupon = applyCoupon(cart)
+                                -  const total = await fetchTotal(cart)
+                                +  const total = await fetchTotal(cart)
+                                +  const coupon = await applyCoupon(cart, total)
+                                +  await coupon.ready
+                                """,
+                            additions: 3, deletions: 2),
+                        ActivityStep(
+                            id: "s-4", kind: .command, status: .done, title: "pnpm test --filter checkout --repeat 14",
+                            output: testOutput + "\n14 passed"),
+                        ActivityStep(
+                            id: "s-5", kind: .command, status: .running,
+                            title: "pnpm test --filter checkout --repeat 50"),
+                    ],
+                    message: """
+                        The flake came from the coupon check racing the cart total. It now waits for the total. \
+                        Running the test 50 times to be sure.
+                        """)
+            }
+        }
+
+        func stopRun(threadID: String, runID: String?) async throws(MCPError) {
+            try? await Task.sleep(for: .milliseconds(600))
+            model.activeThreads.removeAll { $0.threadID == threadID }
         }
 
         func sendFollowUp(_ draft: FollowUpDraft, toThread threadID: String) async throws(MCPError) {
@@ -183,6 +253,23 @@
             let minutesAgo: [String: Double] = ["run-f1": 6.7, "run-f2": 2.4, "run-f3": 14.2]
             return minutesAgo[runID].map { Date.now.addingTimeInterval(-$0 * 60) }
         }
+
+        /// Runs ready for review in the fleet sample: one finished, one failed.
+        private static let reviewRuns: [EndedRun] = {
+            let now = Date.now
+            return [
+                EndedRun(
+                    threadID: "r-2", runID: "run-r2", result: .failed, endedAt: now - 600,
+                    thread: ThreadSummary(
+                        threadID: "r-2", title: "Upgrade to React 20", status: .failed, projectID: "p-2",
+                        providerInstanceID: "codex", model: "gpt-5.5", runtimeMode: "full-access")),
+                EndedRun(
+                    threadID: "r-1", runID: "run-r1", result: .finished, endedAt: now - 180,
+                    thread: ThreadSummary(
+                        threadID: "r-1", title: "Bump Swift tools to 6.4", status: .completed, projectID: "p-1",
+                        providerInstanceID: "claudeAgent", model: "claude-opus-5-5", runtimeMode: "full-access")),
+            ]
+        }()
 
         /// What the fleet sample shows: agents working, one waiting on you, and two about to start.
         private static let fleetThreads: [ThreadSummary] = {

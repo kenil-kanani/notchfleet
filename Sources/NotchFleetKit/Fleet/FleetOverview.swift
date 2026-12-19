@@ -1,7 +1,7 @@
 import Foundation
 
-/// One thread in the fleet view: a main thread that's working, about to start, or waiting
-/// on you.
+/// One thread in the fleet view: a main thread that's waiting on you, working or about to,
+/// or one whose run ended and waits to be looked at.
 public struct FleetRow: Identifiable, Hashable, Sendable {
     public enum State: Hashable, Sendable {
         /// An agent asked you a question.
@@ -18,21 +18,34 @@ public struct FleetRow: Identifiable, Hashable, Sendable {
         case starting
         /// Its next turn waits behind the current one.
         case queued
+        /// Its run finished, and you haven't looked yet.
+        case finished
+        /// Its run stopped on an error, and you haven't looked yet.
+        case failed
 
         /// Whether it waits on a person.
         public var needsYou: Bool {
             switch self {
             case .question, .approval, .waiting, .guestRequest: true
-            case .working, .starting, .queued: false
+            case .working, .starting, .queued, .finished, .failed: false
             }
         }
 
         /// Whether a run is under way, so how long it has run means something.
         public var hasRunUnderWay: Bool {
             switch self {
-            case .starting, .queued: false
+            case .starting, .queued, .finished, .failed: false
             default: true
             }
+        }
+
+        /// Whether its run is over.
+        public var isEnded: Bool { self == .finished || self == .failed }
+
+        /// The fleet view's section for it.
+        public var section: FleetOverview.Section {
+            if needsYou { return .needsYou }
+            return isEnded ? .review : .working
         }
     }
 
@@ -47,12 +60,17 @@ public struct FleetRow: Identifiable, Hashable, Sendable {
     public let model: String?
     /// The run under way, for how long it has run. `nil` when no run is under way.
     public let runID: String?
+    /// When the run ended, for a finished or failed one.
+    public let endedAt: Date?
+    /// The thread's access mode, like `full-access`. Replies and Stop need a sign-in at this
+    /// level.
+    public let runtimeMode: String?
 
     public var id: String { threadID }
 
     public init(
         threadID: String, title: String, state: State, projectID: String? = nil, providerInstanceID: String? = nil,
-        model: String? = nil, runID: String? = nil
+        model: String? = nil, runID: String? = nil, endedAt: Date? = nil, runtimeMode: String? = nil
     ) {
         self.threadID = threadID
         self.title = title
@@ -61,17 +79,42 @@ public struct FleetRow: Identifiable, Hashable, Sendable {
         self.providerInstanceID = providerInstanceID
         self.model = model
         self.runID = runID
+        self.endedAt = endedAt
+        self.runtimeMode = runtimeMode
     }
 }
 
-/// Every main thread that's doing something, for the fleet view under the notch.
+/// Every main thread that's doing something, and the runs that ended since you last looked,
+/// for the fleet view under the notch.
 ///
 /// Threads that wait on you come first, in the order they asked, so the list reads like the
 /// cards would. Then the ones working, then the ones about to. Within those, the newest
 /// thread comes first, by when it was made, so rows don't jump around as threads update.
+/// Runs ready for review come last, the newest first.
 public struct FleetOverview: Hashable, Sendable {
+    /// The view's groups of rows, in the order they show.
+    public enum Section: Hashable, Sendable, CaseIterable {
+        case needsYou, working, review
+
+        public var title: String {
+            switch self {
+            case .needsYou: "Needs you"
+            case .working: "Working"
+            case .review: "Ready for review"
+            }
+        }
+    }
+
+    /// A section and the rows of it that fit.
+    public struct SectionRows: Identifiable, Hashable, Sendable {
+        public let section: Section
+        public let rows: [FleetRow]
+
+        public var id: Section { section }
+    }
+
     /// How many rows the view shows. The rest are counted under them.
-    public static let visibleLimit = 6
+    public static let visibleLimit = 8
 
     public let rows: [FleetRow]
 
@@ -79,8 +122,9 @@ public struct FleetOverview: Hashable, Sendable {
         self.rows = rows
     }
 
-    /// Builds the rows from the active thread list and what waits on you.
-    public init(threads: [ThreadSummary], attention: AttentionQueue) {
+    /// Builds the rows from the active thread list, what waits on you, and the runs ready for
+    /// review. A run whose thread is active again shows as active, not as ready.
+    public init(threads: [ThreadSummary], attention: AttentionQueue, review: [EndedRun] = []) {
         let requestOrder = Dictionary(
             attention.items.enumerated().map { ($0.element.threadID, $0.offset) }, uniquingKeysWith: min)
         // A thread's first request in the queue decides what it waits on, as with the cards.
@@ -93,13 +137,24 @@ public struct FleetOverview: Hashable, Sendable {
             let row = FleetRow(
                 threadID: thread.threadID, title: title, state: state, projectID: thread.projectID,
                 providerInstanceID: thread.providerInstanceID, model: thread.model,
-                runID: state.hasRunUnderWay ? thread.latestRunID : nil)
+                runID: state.hasRunUnderWay ? thread.latestRunID : nil, runtimeMode: thread.runtimeMode)
             let rank = Rank(
                 group: Self.group(of: state), requestOrder: requestOrder[thread.threadID] ?? .max,
                 createdAt: thread.createdAt ?? .distantPast, threadID: thread.threadID)
             return (row, rank)
         }
-        rows = ranked.sorted { $0.rank < $1.rank }.map(\.row)
+        let active = ranked.sorted { $0.rank < $1.rank }.map(\.row)
+        let activeIDs = Set(active.map(\.threadID))
+        let ready = review.filter { !activeIDs.contains($0.threadID) }.sorted { $0.endedAt > $1.endedAt }.map {
+            run -> FleetRow in
+            let title = run.thread?.title.trimmed ?? ""
+            return FleetRow(
+                threadID: run.threadID, title: title.isEmpty ? "A thread" : title,
+                state: run.result == .failed ? .failed : .finished, projectID: run.thread?.projectID,
+                providerInstanceID: run.thread?.providerInstanceID, model: run.thread?.model, endedAt: run.endedAt,
+                runtimeMode: run.thread?.runtimeMode)
+        }
+        rows = active + ready
     }
 
     /// The rows the view shows.
@@ -108,18 +163,28 @@ public struct FleetOverview: Hashable, Sendable {
     /// How many rows didn't fit.
     public var hiddenCount: Int { max(0, rows.count - Self.visibleLimit) }
 
-    /// What's going on, in a few words, like "1 needs you · 2 working".
-    public var summary: String {
-        let needsYou = rows.count { $0.state.needsYou }
-        let working = rows.count { $0.state == .working }
-        let starting = rows.count { $0.state == .starting }
-        let queued = rows.count { $0.state == .queued }
-        var parts: [String] = []
-        if needsYou > 0 { parts.append(needsYou == 1 ? "1 needs you" : "\(needsYou) need you") }
-        if working > 0 { parts.append("\(working) working") }
-        if starting > 0 { parts.append("\(starting) starting") }
-        if queued > 0 { parts.append("\(queued) queued") }
-        return parts.isEmpty ? "Nothing running" : parts.joined(separator: " · ")
+    /// The rows that fit, by section. Sections with none are left out.
+    public var sections: [SectionRows] {
+        let visible = visibleRows
+        return Section.allCases.compactMap { section in
+            let rows = visible.filter { $0.state.section == section }
+            return rows.isEmpty ? nil : SectionRows(section: section, rows: rows)
+        }
+    }
+
+    /// How many threads wait on you.
+    public var needsYouCount: Int { rows.count { $0.state.needsYou } }
+
+    /// The one thing that matters most, in a few words: what needs you, or else what's
+    /// working, or else what's ready, like "2 need you".
+    public var headline: String {
+        let needsYou = needsYouCount
+        if needsYou > 0 { return needsYou == 1 ? "1 needs you" : "\(needsYou) need you" }
+        let working = rows.count { $0.state.section == .working }
+        if working > 0 { return "\(working) working" }
+        let ready = rows.count { $0.state.isEnded }
+        if ready > 0 { return "\(ready) to review" }
+        return "Nothing running"
     }
 
     // MARK: Helpers

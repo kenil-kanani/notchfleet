@@ -117,24 +117,76 @@ struct FleetOverviewTests {
     // MARK: Fitting and summing up
 
     @Test func countsTheRowsThatDontFit() {
-        let threads = (0..<9).map { thread("t\($0)", madeAfter: Double($0)) }
+        let threads = (0..<(FleetOverview.visibleLimit + 3)).map { thread("t\($0)", madeAfter: Double($0)) }
         let overview = FleetOverview(threads: threads, attention: AttentionQueue())
         #expect(overview.visibleRows.count == FleetOverview.visibleLimit)
         #expect(overview.hiddenCount == 3)
         #expect(FleetOverview(threads: Array(threads.prefix(2)), attention: AttentionQueue()).hiddenCount == 0)
     }
 
-    @Test func sumsUpInAFewWords() {
-        #expect(FleetOverview().summary == "Nothing running")
+    @Test func putsTheMostImportantThingInTheHeadline() {
+        #expect(FleetOverview().headline == "Nothing running")
         let overview = FleetOverview(
             threads: [
                 thread("a"), thread("b"), thread("c", waiting: true), thread("d", .queued), thread("e", .starting),
             ],
             attention: queue(request("q", in: "c", .question))
         )
-        #expect(overview.summary == "1 needs you · 2 working · 1 starting · 1 queued")
+        #expect(overview.headline == "1 needs you")
         let two = FleetOverview(threads: [thread("a", waiting: true), thread("b", waiting: true)], attention: queue())
-        #expect(two.summary == "2 need you")
+        #expect(two.headline == "2 need you")
+        let working = FleetOverview(threads: [thread("a"), thread("b", .queued)], attention: queue())
+        #expect(working.headline == "2 working")
+        let ready = FleetOverview(threads: [], attention: queue(), review: [ended("a"), ended("b", .failed)])
+        #expect(ready.headline == "2 to review")
+    }
+
+    // MARK: Ready for review
+
+    private func ended(_ id: String, _ result: FleetState.RunResult = .finished, after seconds: TimeInterval = 0)
+        -> EndedRun
+    {
+        EndedRun(
+            threadID: id, runID: "\(id)-run", result: result, endedAt: start + seconds,
+            thread: ThreadSummary(
+                threadID: id, title: "Thread \(id)", status: .completed, projectID: "p", model: "gpt-5.5",
+                runtimeMode: "full-access"))
+    }
+
+    @Test func listsEndedRunsLastNewestFirst() {
+        let overview = FleetOverview(
+            threads: [thread("working")], attention: queue(),
+            review: [ended("old", after: 0), ended("new", .failed, after: 60)])
+        #expect(overview.rows.map(\.threadID) == ["working", "new", "old"])
+        #expect(overview.rows.map(\.state) == [.working, .failed, .finished])
+        let new = overview.rows.first { $0.threadID == "new" }
+        #expect(new?.endedAt == start + 60)
+        #expect(new?.title == "Thread new")
+        #expect(new?.model == "gpt-5.5")
+        #expect(new?.runtimeMode == "full-access")
+        #expect(new?.runID == nil)
+    }
+
+    @Test func showsAThreadThatsActiveAgainAsActive() {
+        let overview = FleetOverview(threads: [thread("a")], attention: queue(), review: [ended("a")])
+        #expect(overview.rows.map(\.state) == [.working])
+    }
+
+    @Test func groupsRowsIntoSections() {
+        let overview = FleetOverview(
+            threads: [thread("asking", waiting: true), thread("working"), thread("queued", .queued)],
+            attention: queue(request("q", in: "asking", .question)),
+            review: [ended("done")])
+        #expect(overview.sections.map(\.section) == [.needsYou, .working, .review])
+        #expect(overview.sections.map { $0.rows.map(\.threadID) } == [["asking"], ["working", "queued"], ["done"]])
+        #expect(FleetOverview(threads: [thread("a")], attention: queue()).sections.map(\.section) == [.working])
+    }
+
+    @Test func leavesOutSectionsThatDontFit() {
+        let threads = (0..<FleetOverview.visibleLimit).map { thread("t\($0)", madeAfter: Double($0)) }
+        let overview = FleetOverview(threads: threads, attention: queue(), review: [ended("done")])
+        #expect(overview.sections.map(\.section) == [.working])
+        #expect(overview.hiddenCount == 1)
     }
 
     // MARK: Run starts
