@@ -11,8 +11,8 @@
             case single, multi, paged, typed, access, unsent, unreadable, elsewhere
             // Approvals, waits and guest messages, finished in T3 Code.
             case command, files, app, secret, link, waiting, guest, handled
-            // Runs that ended by themselves.
-            case finished, failed, limit
+            // Runs that ended by themselves. `unsentreply` is a finished run whose reply can't be sent.
+            case finished, failed, limit, unsentreply
             /// An approval, a question, a guest message and a finished run at once.
             case queue
             /// Five agents at once, in the fleet view under the notch.
@@ -21,7 +21,7 @@
             /// How the run ended, for result samples.
             var result: FleetState.RunResult? {
                 switch self {
-                case .finished: .finished
+                case .finished, .unsentreply: .finished
                 case .failed, .limit: .failed
                 default: nil
                 }
@@ -58,7 +58,7 @@
                 case .command, .files, .handled, .queue: "Migrate billing to Stripe v2"
                 case .app: "Triage this week's bugs"
                 case .secret, .link, .waiting: "Deploy preview stack"
-                case .finished: "Add dark mode to settings"
+                case .finished, .unsentreply: "Add dark mode to settings"
                 case .failed: "Upgrade to React 20"
                 case .limit: "Refactor auth middleware"
                 default: "Fix flaky checkout test"
@@ -171,6 +171,11 @@
             case "f-4": "notchfleet"
             default: "acme/web"
             }
+        }
+
+        func sendFollowUp(_ draft: FollowUpDraft, toThread threadID: String) async throws(MCPError) {
+            try? await Task.sleep(for: .milliseconds(600))
+            if sample == .unsentreply { throw .unreachable }
         }
 
         func runStart(threadID: String, runID: String) async -> Date? {

@@ -112,6 +112,13 @@ When a main thread's run ends by itself, a short card says so once nothing else 
 
 - A finished run shows the agent's last message and how long it ran. It leaves after 4
   seconds, and clicking it opens the thread.
+- To give the agent its next step, click **Reply to …** on a finished run's card and type.
+  **Return** sends it as the thread's next turn, the same as sending it in T3 Code, and
+  **Shift-Return** adds a line. While you're replying, the card stays and anything new
+  waits behind it. **Esc** stops typing, and again dismisses the card. If the message
+  can't be sent, the card keeps it and offers **Retry**.
+- The reply field shows only when NotchFleet's sign-in can message the thread: Full access,
+  or Partial access on a Supervised thread.
 - A failed run says why it stopped, like a provider error or a usage limit, with **Open in
   T3 Code**. It stays 8 seconds, and Peek keeps wincing until you've looked.
 - Pointing at a result keeps it on screen. **Esc** dismisses it.

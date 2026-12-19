@@ -752,6 +752,9 @@ private struct ResultBody: View {
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let followUp = card.followUp {
+                FollowUpRow(card: card, controller: controller, followUp: followUp)
+            }
             if let countdown = card.countdown {
                 CountdownBar(countdown: countdown, color: T3.green)
             }
@@ -772,6 +775,60 @@ private struct ResultBody: View {
     private var failure: String {
         let failure = run.detail?.failure
         return failure?.message ?? failure?.title ?? "The run stopped with an error. The thread has the details."
+    }
+}
+
+/// A reply to the agent, sent as the thread's next turn. Like the answer field, it takes the
+/// keyboard only when clicked. Return sends, and the card stays until it's sent.
+private struct FollowUpRow: View {
+    let card: NotchCard
+    let controller: NotchCardController
+    let followUp: NotchCard.FollowUp
+
+    private var isSending: Bool { followUp.status == .sending }
+
+    var body: some View {
+        if case .notSent(let reason) = followUp.status {
+            T3Note(text: reason, color: T3.red, symbol: "exclamationmark.circle")
+        }
+        HStack(alignment: .bottom, spacing: 8) {
+            AnswerField(
+                placeholder: "Reply to \(followUp.agent)…",
+                text: Binding(
+                    get: { card.followUp?.draft.text ?? "" },
+                    set: { card.followUp?.draft.text = $0 }
+                ),
+                isTyping: Binding(
+                    get: { card.isTyping },
+                    set: { isTyping in
+                        card.isTyping = isTyping
+                        if isTyping { controller.startFollowUp() } else { controller.endFollowUp() }
+                    }
+                )
+            )
+            .disabled(isSending)
+            if followUp.draft.message != nil || isSending {
+                Button {
+                    controller.sendFollowUp()
+                } label: {
+                    if isSending {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini).tint(.white)
+                            Text("Sending")
+                        }
+                    } else if case .notSent = followUp.status {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    } else {
+                        Text("Send")
+                    }
+                }
+                .buttonStyle(T3ButtonStyle(kind: .primary, isCompact: true))
+                .disabled(isSending)
+                .help("Send (Return)")
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: followUp.draft.message == nil)
     }
 }
 
@@ -989,6 +1046,7 @@ private struct ConfirmationPill: View {
     private var title: String {
         switch confirmation {
         case .sent(let agent): "Answer sent to \(agent)"
+        case .messageSent(let agent): "Message sent to \(agent)"
         case .answeredElsewhere: "Answered in T3 Code"
         case .handledInT3Code: "Handled in T3 Code"
         }
@@ -996,14 +1054,14 @@ private struct ConfirmationPill: View {
 
     private var detail: String? {
         switch confirmation {
-        case .sent: "· agent continues"
+        case .sent, .messageSent: "· agent continues"
         case .answeredElsewhere, .handledInT3Code: nil
         }
     }
 
     private var color: Color {
         switch confirmation {
-        case .sent: T3.green
+        case .sent, .messageSent: T3.green
         case .answeredElsewhere, .handledInT3Code: T3.secondary
         }
     }

@@ -31,7 +31,8 @@ open dist/NotchFleet.app --args --card paged
 | `command`, `files`, `app` | Approvals for a command, a file change and an app's access |
 | `secret`, `link`, `waiting`, `guest` | A secret, a machine link, a wait with nothing to read, and a guest message |
 | `handled` | An approval finished in T3 Code |
-| `finished`, `failed`, `limit` | A finished run, a failed one, and one stopped by a usage limit |
+| `finished`, `failed`, `limit` | A finished run you can reply to, a failed one, and one stopped by a usage limit |
+| `unsentreply` | A finished run whose reply can't be sent |
 | `queue` | An approval, a question, a guest message and a finished run, one after another |
 | `fleet` | The fleet view, with agents working, one waiting, one starting and one queued |
 

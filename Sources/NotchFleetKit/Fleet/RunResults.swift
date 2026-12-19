@@ -7,12 +7,18 @@ public struct EndedRun: Hashable, Sendable {
     public let runID: String?
     public let result: FleetState.RunResult
     public let endedAt: Date
+    /// The thread as the list last showed it. A finished thread drops off the list of active
+    /// ones, so its card can't count on finding it there.
+    public let thread: ThreadSummary?
 
-    public init(threadID: String, runID: String?, result: FleetState.RunResult, endedAt: Date) {
+    public init(
+        threadID: String, runID: String?, result: FleetState.RunResult, endedAt: Date, thread: ThreadSummary? = nil
+    ) {
         self.threadID = threadID
         self.runID = runID
         self.result = result
         self.endedAt = endedAt
+        self.thread = thread
     }
 }
 
