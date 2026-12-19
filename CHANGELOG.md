@@ -3,7 +3,7 @@
 Every release's notes. The section for a version is also what the GitHub release and the
 in-app update window show.
 
-## Unreleased
+## 0.3.0 - 2026-12-19
 
 ### Added
 
