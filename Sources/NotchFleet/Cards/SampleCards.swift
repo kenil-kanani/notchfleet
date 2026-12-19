@@ -15,6 +15,8 @@
             case finished, failed, limit
             /// An approval, a question, a guest message and a finished run at once.
             case queue
+            /// Five agents at once, in the fleet view under the notch.
+            case fleet
 
             /// How the run ended, for result samples.
             var result: FleetState.RunResult? {
@@ -76,8 +78,15 @@
                 providerInstanceID: "claudeAgent", model: "claude-opus-5-5", runtimeMode: "full-access")
         }
 
+        /// Whether the sample is the fleet view, which opens as if Peek had been clicked.
+        var opensFleet: Bool { sample == .fleet }
+
         /// Puts the sample in the queue, as if an agent had just asked or a run had just ended.
         func start() {
+            if sample == .fleet {
+                model.activeThreads = Self.fleetThreads
+                return
+            }
             if let result = sample.result {
                 model.endedRuns.add(EndedRun(threadID: "t-1", runID: "run-1", result: result, endedAt: .now))
                 return
@@ -156,7 +165,44 @@
             model.fleet.attention.remove(id: requestID)
         }
 
-        func projectTitle(for threadID: String) async -> String? { "acme/web" }
+        func projectTitle(for threadID: String) async -> String? {
+            switch threadID {
+            case "f-2", "f-5": "acme/api"
+            case "f-4": "notchfleet"
+            default: "acme/web"
+            }
+        }
+
+        func runStart(threadID: String, runID: String) async -> Date? {
+            try? await Task.sleep(for: .milliseconds(150))
+            let minutesAgo: [String: Double] = ["run-f1": 6.7, "run-f2": 2.4, "run-f3": 14.2]
+            return minutesAgo[runID].map { Date.now.addingTimeInterval(-$0 * 60) }
+        }
+
+        /// What the fleet sample shows: agents working, one waiting on you, and two about to start.
+        private static let fleetThreads: [ThreadSummary] = {
+            let now = Date.now
+            return [
+                ThreadSummary(
+                    threadID: "f-1", title: "Fix flaky checkout test", status: .running, createdAt: now - 400,
+                    latestRunID: "run-f1", providerInstanceID: "claudeAgent", model: "claude-opus-5-5"),
+                ThreadSummary(
+                    threadID: "f-2", title: "Migrate billing to Stripe v2", status: .running, waitingForInput: true,
+                    createdAt: now - 900, latestRunID: "run-f2", providerInstanceID: "codex", model: "gpt-5.5"),
+                ThreadSummary(
+                    threadID: "f-3", title: "Add dark mode to settings", status: .running, createdAt: now - 1_000,
+                    latestRunID: "run-f3", providerInstanceID: "claudeAgent", model: "claude-sonnet-5-5"),
+                ThreadSummary(
+                    threadID: "f-4", title: "Write the 0.3 release notes", status: .starting, createdAt: now - 60,
+                    providerInstanceID: "claudeAgent", model: "claude-haiku-5-5"),
+                ThreadSummary(
+                    threadID: "f-5", title: "Set up preview deploys", status: .queued, createdAt: now - 2_000,
+                    latestRunID: "run-f5-old", providerInstanceID: "codex", model: "gpt-5.5"),
+                ThreadSummary(
+                    threadID: "f-6", title: "Research caption APIs", status: .running, isSubagent: true,
+                    providerInstanceID: "claudeAgent", model: "claude-opus-5-5"),
+            ]
+        }()
 
         private var questions: [UserQuestion] {
             switch sample {

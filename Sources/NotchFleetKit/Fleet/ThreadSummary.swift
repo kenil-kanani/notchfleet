@@ -19,6 +19,10 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
     public let waitingForInput: Bool
     public let isSubagent: Bool
     public let updatedAt: Date?
+    /// When the thread was made. It doesn't change, so it keeps lists in a steady order.
+    public let createdAt: Date?
+    /// The thread's newest run, for reading when it started.
+    public let latestRunID: String?
     public let projectID: String?
     /// The provider running the thread, like `claudeAgent` or `codex`.
     public let providerInstanceID: String?
@@ -34,6 +38,8 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         waitingForInput: Bool = false,
         isSubagent: Bool = false,
         updatedAt: Date? = nil,
+        createdAt: Date? = nil,
+        latestRunID: String? = nil,
         projectID: String? = nil,
         providerInstanceID: String? = nil,
         model: String? = nil,
@@ -45,6 +51,8 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         self.waitingForInput = waitingForInput
         self.isSubagent = isSubagent
         self.updatedAt = updatedAt
+        self.createdAt = createdAt
+        self.latestRunID = latestRunID
         self.projectID = projectID
         self.providerInstanceID = providerInstanceID
         self.model = model
@@ -64,7 +72,7 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
     public var isWaiting: Bool { waitingForInput }
 
     private enum CodingKeys: String, CodingKey {
-        case threadId, title, status, waitingForInput, relationshipToParent, updatedAt
+        case threadId, title, status, waitingForInput, relationshipToParent, updatedAt, createdAt, latestRunId
         case projectId, providerInstanceId, model, runtimeMode
     }
 
@@ -76,6 +84,8 @@ public struct ThreadSummary: Decodable, Hashable, Sendable {
         waitingForInput = try container.decodeIfPresent(Bool.self, forKey: .waitingForInput) ?? false
         isSubagent = try container.decodeIfPresent(String.self, forKey: .relationshipToParent) == "subagent"
         updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt).flatMap(ISODate.parse)
+        createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt).flatMap(ISODate.parse)
+        latestRunID = try container.decodeIfPresent(String.self, forKey: .latestRunId)
         projectID = try container.decodeIfPresent(String.self, forKey: .projectId)
         providerInstanceID = try container.decodeIfPresent(String.self, forKey: .providerInstanceId)
         model = try container.decodeIfPresent(String.self, forKey: .model)

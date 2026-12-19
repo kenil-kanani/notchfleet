@@ -33,6 +33,7 @@ open dist/NotchFleet.app --args --card paged
 | `handled` | An approval finished in T3 Code |
 | `finished`, `failed`, `limit` | A finished run, a failed one, and one stopped by a usage limit |
 | `queue` | An approval, a question, a guest message and a finished run, one after another |
+| `fleet` | The fleet view, with agents working, one waiting, one starting and one queued |
 
 Add `--autoplay` to step through a sample by itself.
 
