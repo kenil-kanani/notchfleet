@@ -186,12 +186,18 @@ private struct CardContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if phase != .fleet {
+            if phase != .fleet && phase != .detail {
                 CardHeader(header: card.header)
             }
             switch phase {
             case .fleet:
                 FleetBody(card: card, controller: controller)
+                    .transition(.opacity)
+            case .detail:
+                if let detail = card.detail {
+                    DetailBody(card: card, controller: controller, detail: detail)
+                        .transition(.opacity)
+                }
             case .request(let request):
                 RequestBody(controller: controller, request: request)
             case .result(let run):
@@ -235,6 +241,8 @@ private struct CardContent: View {
                 EmptyView()
             }
         }
+        // Going from the fleet to a thread and back cross-fades while the shape resizes.
+        .animation(.easeOut(duration: 0.16), value: phase == .detail)
     }
 }
 
@@ -778,45 +786,58 @@ private struct ResultBody: View {
     }
 }
 
-/// A reply to the agent, sent as the thread's next turn. Like the answer field, it takes the
-/// keyboard only when clicked. Return sends, and the card stays until it's sent.
+/// A reply to a finished run, on its Done card. The card stays until it's sent.
 private struct FollowUpRow: View {
     let card: NotchCard
     let controller: NotchCardController
     let followUp: NotchCard.FollowUp
 
-    private var isSending: Bool { followUp.status == .sending }
+    var body: some View {
+        ReplyField(
+            reply: followUp,
+            placeholder: "Reply to \(followUp.agent)…",
+            text: Binding(
+                get: { card.followUp?.draft.text ?? "" },
+                set: { card.followUp?.draft.text = $0 }
+            ),
+            isTyping: Binding(
+                get: { card.isTyping },
+                set: { isTyping in
+                    card.isTyping = isTyping
+                    if isTyping { controller.startFollowUp() } else { controller.endFollowUp() }
+                }
+            ),
+            send: { controller.sendFollowUp() }
+        )
+    }
+}
+
+/// A message for the agent, sent as the thread's next turn. Like the answer field, it takes
+/// the keyboard only when clicked. Return sends.
+private struct ReplyField: View {
+    let reply: NotchCard.FollowUp
+    let placeholder: String
+    let text: Binding<String>
+    let isTyping: Binding<Bool>
+    let send: () -> Void
+
+    private var isSending: Bool { reply.status == .sending }
 
     var body: some View {
-        if case .notSent(let reason) = followUp.status {
+        if case .notSent(let reason) = reply.status {
             T3Note(text: reason, color: T3.red, symbol: "exclamationmark.circle")
         }
         HStack(alignment: .bottom, spacing: 8) {
-            AnswerField(
-                placeholder: "Reply to \(followUp.agent)…",
-                text: Binding(
-                    get: { card.followUp?.draft.text ?? "" },
-                    set: { card.followUp?.draft.text = $0 }
-                ),
-                isTyping: Binding(
-                    get: { card.isTyping },
-                    set: { isTyping in
-                        card.isTyping = isTyping
-                        if isTyping { controller.startFollowUp() } else { controller.endFollowUp() }
-                    }
-                )
-            )
-            .disabled(isSending)
-            if followUp.draft.message != nil || isSending {
-                Button {
-                    controller.sendFollowUp()
-                } label: {
+            AnswerField(placeholder: placeholder, text: text, isTyping: isTyping)
+                .disabled(isSending)
+            if reply.draft.message != nil || isSending {
+                Button(action: send) {
                     if isSending {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini).tint(.white)
                             Text("Sending")
                         }
-                    } else if case .notSent = followUp.status {
+                    } else if case .notSent = reply.status {
                         Label("Retry", systemImage: "arrow.clockwise")
                     } else {
                         Text("Send")
@@ -828,7 +849,7 @@ private struct FollowUpRow: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: followUp.draft.message == nil)
+        .animation(.easeOut(duration: 0.12), value: reply.draft.message == nil)
     }
 }
 
@@ -869,7 +890,7 @@ private struct ResultGestures: ViewModifier {
                 .onHover { controller.hover($0) }
                 .onTapGesture { if run.result == .finished { controller.openInT3Code() } }
                 .accessibilityAction(named: "Open in T3 Code") { controller.openInT3Code() }
-        } else if phase == .fleet {
+        } else if phase == .fleet || phase == .detail {
             content
                 .contentShape(Rectangle())
                 .onHover { controller.fleetHovered($0) }
@@ -881,8 +902,9 @@ private struct ResultGestures: ViewModifier {
 
 // MARK: Fleet
 
-/// Every thread that's working or waiting on you, newest request first. Clicking a row opens
-/// the thread in T3 Code.
+/// What needs you, what's working, and what's ready for review, each under its own heading.
+/// Clicking a row opens it up close, or a request's card. Pointing at a row offers Open in
+/// T3 Code, and Clear for a run ready for review.
 private struct FleetBody: View {
     let card: NotchCard
     let controller: NotchCardController
@@ -898,8 +920,17 @@ private struct FleetBody: View {
                 Text("·").foregroundStyle(T3.dim)
                 Text(card.header.machine).foregroundStyle(T3.secondary)
                 Spacer(minLength: 8)
-                if card.fleetNote == nil {
-                    Text(fleet.summary).foregroundStyle(T3.secondary).lineLimit(1)
+                if card.fleetNote == nil, !fleet.rows.isEmpty {
+                    let needsYou = fleet.needsYouCount > 0
+                    HStack(spacing: 6) {
+                        if needsYou {
+                            Circle().fill(T3.amber).frame(width: 6, height: 6)
+                        }
+                        Text(fleet.headline)
+                            .fontWeight(needsYou ? .medium : .regular)
+                            .foregroundStyle(needsYou ? T3.text : T3.secondary)
+                    }
+                    .lineLimit(1)
                 }
             }
             .font(.system(size: 12))
@@ -913,14 +944,18 @@ private struct FleetBody: View {
                     .foregroundStyle(T3.muted)
                     .padding(.bottom, 2)
             } else {
-                VStack(spacing: 2) {
-                    ForEach(fleet.visibleRows) { row in
-                        FleetRowView(
-                            row: row,
-                            project: card.projects[row.threadID],
-                            startedAt: row.runID.flatMap { card.runStarts[$0] }
-                        ) {
-                            controller.openThread(row.threadID)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(fleet.sections) { section in
+                        VStack(alignment: .leading, spacing: 1) {
+                            SectionHeading(section: section.section, controller: controller)
+                            ForEach(section.rows) { row in
+                                FleetRowView(
+                                    row: row,
+                                    project: card.projects[row.threadID],
+                                    startedAt: row.runID.flatMap { card.runStarts[$0] },
+                                    controller: controller
+                                )
+                            }
                         }
                     }
                 }
@@ -935,75 +970,142 @@ private struct FleetBody: View {
     }
 }
 
-/// One thread: what it's doing, its title, project and model, and how long its run has gone.
+/// A section's name, with Clear beside Ready for review.
+private struct SectionHeading: View {
+    let section: FleetOverview.Section
+    let controller: NotchCardController
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(section.title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(T3.secondary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if section == .review {
+                Button("Clear") { controller.clearReview() }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Take every run out of Ready for review")
+            }
+        }
+        .frame(height: 18)
+        .padding(.horizontal, 8)
+    }
+}
+
+/// One thread: what it's doing, its title, project and model, and how long its run has gone
+/// or how long ago it ended.
 private struct FleetRowView: View {
     let row: FleetRow
     let project: String?
     let startedAt: Date?
-    let open: () -> Void
+    let controller: NotchCardController
 
     @State private var isHovered = false
 
     var body: some View {
         let look = Self.look(row.state)
-        Button(action: open) {
-            HStack(spacing: 10) {
-                Image(systemName: look.symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(look.color)
-                    .frame(width: 16)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(T3.text)
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Text(look.label).foregroundStyle(row.state.needsYou ? look.color : T3.secondary)
-                        if !meta.isEmpty {
-                            Text("·").foregroundStyle(T3.dim)
-                            Circle().fill(CardHeader.providerColor(row.providerInstanceID)).frame(width: 6, height: 6)
-                            Text(meta).foregroundStyle(T3.secondary)
-                        }
-                    }
-                    .font(.system(size: 11.5))
+        HStack(spacing: 10) {
+            Image(systemName: look.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(look.color)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(T3.text)
                     .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if let startedAt {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(RunTime.text(for: context.date.timeIntervalSince(startedAt)))
-                            .font(.system(size: 12))
-                            .foregroundStyle(T3.secondary)
-                            .monospacedDigit()
+                HStack(spacing: 6) {
+                    Text(look.label).foregroundStyle(Self.isLabelColored(row.state) ? look.color : T3.secondary)
+                    if !meta.isEmpty {
+                        Text("·").foregroundStyle(T3.dim)
+                        Circle().fill(CardHeader.providerColor(row.providerInstanceID)).frame(width: 6, height: 6)
+                        Text(meta).foregroundStyle(T3.secondary)
                     }
                 }
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(T3.muted)
-                    .opacity(isHovered ? 1 : 0)
+                .font(.system(size: 11.5))
+                .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.white.opacity(isHovered ? 0.04 : 0))
-            )
-            .contentShape(Rectangle())
+            Spacer(minLength: 8)
+            trailing
         }
-        .buttonStyle(.plain)
+        .frame(minHeight: 30)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.white.opacity(isHovered ? 0.05 : 0))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { controller.selectRow(row) }
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
-        .help("Open in T3 Code")
+        .help(hint)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text("Opens the thread in T3 Code"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(Text(hint))
+        .accessibilityAction { controller.selectRow(row) }
+        .accessibilityAction(named: "Open in T3 Code") { controller.openThread(row) }
+        .accessibilityActions {
+            if row.state.isEnded {
+                Button("Clear") { controller.clearReview(row) }
+            }
+        }
+    }
+
+    /// The time when the pointer is elsewhere, and Open in T3 Code, with Clear for an ended
+    /// run, when it's on the row.
+    @ViewBuilder private var trailing: some View {
+        if isHovered {
+            HStack(spacing: 2) {
+                if row.state.isEnded {
+                    RowIconButton(symbol: "xmark", help: "Clear") { controller.clearReview(row) }
+                }
+                RowIconButton(symbol: "arrow.up.right", help: "Open in T3 Code") { controller.openThread(row) }
+            }
+        } else if row.state.needsYou {
+            Text(row.state == .question ? "Answer" : "Show")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(T3.text)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Capsule().strokeBorder(T3.input))
+        } else if let startedAt {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(RunTime.text(for: context.date.timeIntervalSince(startedAt)))
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(T3.secondary)
+            .monospacedDigit()
+        } else if let endedAt = row.endedAt {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(CardHeader.age(from: endedAt, to: context.date))
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(T3.secondary)
+            .monospacedDigit()
+        }
+    }
+
+    private var hint: String {
+        switch row.state {
+        case .question: "Answer in the notch"
+        case .approval, .waiting, .guestRequest: "Show what it's waiting for"
+        default: "See what it's doing"
+        }
     }
 
     private var meta: String {
         [project, row.model.map(AgentNames.model)].compactMap(\.self).joined(separator: " · ")
     }
 
+    /// Waits and ended runs say so in color. Work in progress stays quiet.
+    static func isLabelColored(_ state: FleetRow.State) -> Bool {
+        state.needsYou || state.isEnded
+    }
+
     /// T3 Code's colors and icons for each kind of wait, as on the cards.
-    private static func look(_ state: FleetRow.State) -> (label: String, color: Color, symbol: String) {
+    static func look(_ state: FleetRow.State) -> (label: String, color: Color, symbol: String) {
         switch state {
         case .question: ("Asked you a question", T3.indigo, "questionmark.bubble")
         case .approval: ("Wants your approval", T3.amber, "checkmark.shield")
@@ -1012,7 +1114,435 @@ private struct FleetRowView: View {
         case .working: ("Working", T3.blue, "ellipsis.circle")
         case .starting: ("Starting", T3.secondary, "clock")
         case .queued: ("Queued", T3.secondary, "clock")
+        case .finished: ("Done", T3.green, "checkmark.circle")
+        case .failed: ("Failed", T3.red, "exclamationmark.circle")
         }
+    }
+}
+
+/// A small icon button for a row, shown while the pointer is on it.
+private struct RowIconButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isHovered ? T3.text : T3.muted)
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.white.opacity(isHovered ? 0.08 : 0))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(help)
+        .accessibilityLabel(Text(help))
+    }
+}
+
+/// Text that acts as a button, for small actions beside headings.
+private struct QuietButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        QuietButton(configuration: configuration)
+    }
+
+    private struct QuietButton: View {
+        let configuration: Configuration
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isHovered || configuration.isPressed ? T3.text : T3.secondary)
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
+// MARK: Thread
+
+/// One thread up close: how its run is going or how it ended, the agent's latest message, its
+/// newest steps, the files it changed, and Reply and Stop. Esc goes back to the fleet.
+private struct DetailBody: View {
+    let card: NotchCard
+    let controller: NotchCardController
+    let detail: NotchCard.ThreadDetail
+
+    var body: some View {
+        let row = detail.row
+        let look = FleetRowView.look(row.state)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Button {
+                    controller.backToFleet()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
+                        Text("Fleet")
+                    }
+                }
+                .buttonStyle(QuietButtonStyle())
+                .help("Back to the fleet (Esc)")
+                Text("·").foregroundStyle(T3.dim)
+                Image(systemName: look.symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(look.color)
+                Text(look.label).fontWeight(.medium).foregroundStyle(look.color)
+                Text("·").foregroundStyle(T3.dim)
+                Text(card.header.machine).foregroundStyle(T3.secondary).lineLimit(1)
+                Spacer(minLength: 8)
+                time
+            }
+            .font(.system(size: 12))
+
+            Text(row.title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(T3.text)
+                .lineLimit(2)
+                .padding(.top, 2)
+
+            if !meta.isEmpty {
+                HStack(spacing: 6) {
+                    Circle().fill(CardHeader.providerColor(row.providerInstanceID)).frame(width: 6, height: 6)
+                    Text(meta).lineLimit(1)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(T3.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+
+        if let activity = detail.activity {
+            ActivityView(activity: activity, expanded: detail.expanded, controller: controller)
+        } else if let error = detail.readError {
+            T3Note(text: error, color: T3.amber, symbol: "exclamationmark.triangle")
+        } else {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Reading the thread…").font(.system(size: 12.5)).foregroundStyle(T3.muted)
+            }
+        }
+
+        if case .notStopped(let reason) = detail.stop {
+            T3Note(text: reason, color: T3.red, symbol: "exclamationmark.circle")
+        }
+
+        if let reply = detail.reply {
+            ReplyField(
+                reply: reply,
+                placeholder: row.state.section == .working
+                    ? "Message for \(reply.agent), sent when this turn ends…" : "Reply to \(reply.agent)…",
+                text: Binding(
+                    get: { card.detail?.reply?.draft.text ?? "" },
+                    set: { card.detail?.reply?.draft.text = $0 }
+                ),
+                isTyping: Binding(
+                    get: { card.isTyping },
+                    set: { controller.detailTypingChanged($0) }
+                ),
+                send: { controller.sendDetailReply() }
+            )
+        }
+
+        HStack(spacing: 8) {
+            if detail.canStop {
+                StopButton(stop: detail.stop) { controller.stopDetailRun() }
+            }
+            Spacer(minLength: 8)
+            Button {
+                controller.openThread(row)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Open in T3 Code")
+                    Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .buttonStyle(T3ButtonStyle(kind: .outline, isCompact: true))
+        }
+    }
+
+    private var meta: String {
+        [card.projects[detail.row.threadID], detail.row.model.map(AgentNames.model)]
+            .compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// How long the run has gone, or how long ago it ended.
+    @ViewBuilder private var time: some View {
+        if let startedAt = detail.row.runID.flatMap({ card.runStarts[$0] }) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(RunTime.text(for: context.date.timeIntervalSince(startedAt)))
+            }
+            .foregroundStyle(T3.secondary)
+            .monospacedDigit()
+        } else if let endedAt = detail.row.endedAt {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(CardHeader.age(from: endedAt, to: context.date))
+            }
+            .foregroundStyle(T3.secondary)
+            .monospacedDigit()
+        }
+    }
+}
+
+/// The agent's latest message, its newest steps, and the files the run changed.
+private struct ActivityView: View {
+    let activity: ThreadActivity
+    let expanded: Set<String>
+    let controller: NotchCardController
+
+    var body: some View {
+        if let message = activity.message {
+            Text(message)
+                .font(.system(size: 12.5))
+                .foregroundStyle(T3.muted)
+                .lineSpacing(3)
+                .lineLimit(4)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !activity.steps.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Latest steps")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(T3.secondary)
+                    .frame(height: 18)
+                    .padding(.horizontal, 8)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(activity.steps) { step in
+                    StepRow(step: step, isExpanded: expanded.contains(step.id)) { controller.toggleStep(step.id) }
+                }
+            }
+        }
+        if !activity.changedFiles.isEmpty {
+            ChangedFilesView(activity: activity)
+        }
+        if activity.isEmpty {
+            Text("Nothing to show yet.").font(.system(size: 12.5)).foregroundStyle(T3.muted)
+        }
+    }
+}
+
+/// One step. Clicking a step with output shows it: what a command printed, or a file's diff.
+private struct StepRow: View {
+    let step: ActivityStep
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    @State private var isHovered = false
+
+    private var canExpand: Bool { step.output != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(step.status == .failed ? T3.red : T3.secondary)
+                    .frame(width: 16)
+                Text(step.title)
+                    .font(step.kind == .command ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
+                    .foregroundStyle(T3.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let place = step.place {
+                    Text(place).font(.system(size: 11.5)).foregroundStyle(T3.secondary).lineLimit(1)
+                        .truncationMode(.head)
+                }
+                Spacer(minLength: 6)
+                status
+                if canExpand {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(T3.secondary)
+                        .frame(width: 10)
+                }
+            }
+            .frame(minHeight: 22)
+            .contentShape(Rectangle())
+            .onTapGesture { if canExpand { toggle() } }
+
+            if isExpanded {
+                OutputView(step: step)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.white.opacity(isHovered && canExpand ? 0.04 : 0))
+        )
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(canExpand ? .isButton : [])
+        .accessibilityHint(canExpand ? Text(isExpanded ? "Hides the output" : "Shows the output") : Text(""))
+    }
+
+    @ViewBuilder private var status: some View {
+        switch step.status {
+        case .running:
+            ProgressView().controlSize(.mini)
+        case .failed:
+            Text("Failed").font(.system(size: 11.5, weight: .medium)).foregroundStyle(T3.red)
+        case .done:
+            if let additions = step.additions, let deletions = step.deletions {
+                LineCounts(additions: additions, deletions: deletions)
+            }
+        }
+    }
+
+    private var symbol: String {
+        switch step.kind {
+        case .command: "terminal"
+        case .fileChange: "doc.text"
+        case .tool: "wrench.and.screwdriver"
+        case .error: "exclamationmark.circle"
+        }
+    }
+}
+
+/// A step's output, short enough for the notch: a command's first and last lines, or a
+/// diff's first lines in color. It can be selected and copied.
+private struct OutputView: View {
+    let step: ActivityStep
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(attributed)
+                .font(.system(size: 11.5, design: .monospaced))
+                .lineSpacing(1.5)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if step.isCut {
+                Text("T3 Code cut this short. Open the thread for the rest.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(T3.secondary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x0A0A0A)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(T3.border))
+        .padding(.leading, 24)
+    }
+
+    private var attributed: AttributedString {
+        var text = AttributedString()
+        let isDiff = step.kind == .fileChange
+        for (index, line) in step.outputLines.enumerated() {
+            if index > 0 { text.append(AttributedString("\n")) }
+            switch line {
+            case .text(let content):
+                var part = AttributedString(content.isEmpty ? " " : content)
+                part.foregroundColor = isDiff ? Self.diffColor(content) : Color(hex: 0xD4D4D4)
+                text.append(part)
+            case .skipped(let count):
+                var part = AttributedString("⋯ \(count) more \(count == 1 ? "line" : "lines")")
+                part.foregroundColor = T3.secondary
+                text.append(part)
+            }
+        }
+        return text
+    }
+
+    private static func diffColor(_ line: String) -> Color {
+        if line.hasPrefix("+") { return T3.green }
+        if line.hasPrefix("-") { return T3.red }
+        if line.hasPrefix("@@") { return T3.indigo }
+        return Color(hex: 0xD4D4D4)
+    }
+}
+
+/// The files a run changed, with the lines added and removed.
+private struct ChangedFilesView: View {
+    /// How many files are named. The rest are counted.
+    private static let shownLimit = 3
+
+    let activity: ThreadActivity
+
+    var body: some View {
+        let files = activity.changedFiles
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(files.count == 1 ? "1 file changed" : "\(files.count) files changed")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(T3.secondary)
+                Spacer(minLength: 8)
+                LineCounts(additions: activity.additions, deletions: activity.deletions)
+            }
+            .frame(height: 18)
+            ForEach(files.prefix(Self.shownLimit), id: \.path) { file in
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(T3.secondary)
+                        .frame(width: 16)
+                    Text(file.name).font(.system(size: 12.5)).foregroundStyle(T3.text).lineLimit(1)
+                    Spacer(minLength: 8)
+                    LineCounts(additions: file.additions, deletions: file.deletions)
+                }
+            }
+            if files.count > Self.shownLimit {
+                Text("\(files.count - Self.shownLimit) more")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(T3.secondary)
+                    .padding(.leading, 24)
+            }
+        }
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "+12 −3" in green and red.
+private struct LineCounts: View {
+    let additions: Int
+    let deletions: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("+\(additions)").foregroundStyle(T3.green)
+            Text("−\(deletions)").foregroundStyle(T3.red)
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .monospacedDigit()
+        .accessibilityLabel(Text("\(additions) added, \(deletions) removed"))
+    }
+}
+
+/// Stop, which asks for a second click before it stops the run.
+private struct StopButton: View {
+    let stop: NotchCard.ThreadDetail.Stop
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            switch stop {
+            case .confirming:
+                Label("Click again to stop", systemImage: "stop.fill")
+                    .foregroundStyle(T3.red)
+            case .stopping:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Stopping")
+                }
+            case .idle, .notStopped:
+                Label("Stop", systemImage: "stop.fill")
+            }
+        }
+        .buttonStyle(T3ButtonStyle(kind: .ghost, isCompact: true))
+        .disabled(stop == .stopping)
+        .help("Stop this run. Click twice.")
     }
 }
 
@@ -1025,7 +1555,7 @@ private struct ConfirmationPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle")
+            Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(color)
             Text(title).foregroundStyle(T3.text)
@@ -1047,6 +1577,8 @@ private struct ConfirmationPill: View {
         switch confirmation {
         case .sent(let agent): "Answer sent to \(agent)"
         case .messageSent(let agent): "Message sent to \(agent)"
+        case .messageQueued(let agent): "Message queued for \(agent)"
+        case .stopped(let agent): "Stopped \(agent)"
         case .answeredElsewhere: "Answered in T3 Code"
         case .handledInT3Code: "Handled in T3 Code"
         }
@@ -1055,14 +1587,20 @@ private struct ConfirmationPill: View {
     private var detail: String? {
         switch confirmation {
         case .sent, .messageSent: "· agent continues"
-        case .answeredElsewhere, .handledInT3Code: nil
+        case .messageQueued: "· sent when this turn ends"
+        case .answeredElsewhere, .handledInT3Code, .stopped: nil
         }
+    }
+
+    private var symbol: String {
+        if case .stopped = confirmation { return "stop.circle" }
+        return "checkmark.circle"
     }
 
     private var color: Color {
         switch confirmation {
-        case .sent, .messageSent: T3.green
-        case .answeredElsewhere, .handledInT3Code: T3.secondary
+        case .sent, .messageSent, .messageQueued: T3.green
+        case .answeredElsewhere, .handledInT3Code, .stopped: T3.secondary
         }
     }
 }

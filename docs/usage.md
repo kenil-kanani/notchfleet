@@ -56,21 +56,53 @@ A launch with `--preview` doesn't connect to T3 Code, so it never asks for Keych
 ## The fleet view
 
 Point at Peek for a moment, or click it, and the notch opens into the fleet view: every main
-thread that's working or waiting on you, across all your projects.
+thread that's working or waiting on you across all your projects, and the runs that ended
+since you last looked.
 
-- Threads that need you come first, in the order they asked, then the ones working, then
-  the ones starting or queued.
+- **Needs you** comes first, in the order the threads asked, then **Working**, with the
+  threads starting or queued, then **Ready for review**.
+- The top line says what matters most, like **1 needs you**, or else how many are working.
 - Each row shows what the thread is doing, its title, project and model, and how long its
-  run has gone.
-- Click a row to open the thread in T3 Code.
+  run has gone or how long ago it ended.
+- Click a row that needs you to bring its card back, even one you put off with **Later**.
+  Click any other row to open the thread up close, right in the notch.
+- Point at a row for **Open in T3 Code**, and **Clear** on a run ready for review. **Clear**
+  beside the heading empties the section.
 - The view stays while the pointer is on Peek or the card, and folds away a moment after it
   leaves. **Esc** or another click on Peek folds it too.
 - A question or approval takes the notch over, as always. Finished runs wait until the view
   folds away.
 - Pointing at Peek makes it look back at you.
 
+A run stays in **Ready for review** until you open it, clear it, or its thread starts
+another run. NotchFleet can't see what you read in T3 Code itself, so runs also leave after
+12 hours, and only the latest 10 are kept.
+
 Subagents are left out, as everywhere else in NotchFleet. Peek only takes the pointer while
 it shows, so the menu bar under it works as before when it's hidden.
+
+## A thread up close
+
+Clicking a thread in the fleet view opens it in the notch:
+
+- How its run is going, or how it ended, with its project, model and run time.
+- The agent's latest message.
+- Its latest steps: commands, file changes, tools and errors. A spinner marks a step still
+  running, and a change shows the lines it added and removed. Click a command to see what it
+  printed, its first lines and its last, or a change to see its diff. You can select the
+  text and copy it.
+- The files the run changed, once it's over.
+- A field for your next message. On a run that's over, **Return** sends it as the thread's
+  next turn. On a run that's under way, it waits for the turn to end instead of steering it.
+- **Stop**, while a run is under way. Click it twice: the first click asks, the second
+  stops the run.
+- **Open in T3 Code**.
+
+The view follows a working thread every few seconds. **Esc**, or **Fleet** at the top, goes
+back. It stays while you type or stop a run, even if the pointer leaves.
+
+Messages and Stop need a sign-in at the thread's access level or higher, the same as answers.
+When NotchFleet's sign-in is below it, the field and **Stop** don't show.
 
 ## Answering questions
 
@@ -122,6 +154,8 @@ When a main thread's run ends by itself, a short card says so once nothing else 
 - A failed run says why it stopped, like a provider error or a usage limit, with **Open in
   T3 Code**. It stays 8 seconds, and Peek keeps wincing until you've looked.
 - Pointing at a result keeps it on screen. **Esc** dismisses it.
+- A result that leaves by itself waits in the fleet view's **Ready for review**. Opening it,
+  replying to it or dismissing it with **Esc** takes it out.
 - Runs you stop yourself, and subagents, don't get a card.
 
 ## Updates
@@ -139,5 +173,7 @@ Homebrew installs update the same way, so `brew upgrade` leaves NotchFleet alone
 ## Privacy
 
 NotchFleet has no account, no analytics and no server of its own. It talks to T3 Code and,
-for updates, to GitHub. Your T3 Code sign-in stays in your Keychain. See the
+for updates, to GitHub. It reads your threads, and acts only when you do: it sends your
+answers and messages, and stops a run when you click **Stop**. It never starts new threads,
+and it can't approve anything. Your T3 Code sign-in stays in your Keychain. See the
 [privacy policy](https://notchfleet.app/privacy-policy).

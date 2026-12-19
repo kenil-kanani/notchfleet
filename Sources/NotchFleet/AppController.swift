@@ -62,6 +62,11 @@ final class AppController {
         #if DEBUG
             sample?.start()
             if sample?.opensFleet == true { questions.peekClicked() }
+            if let threadID = sample?.opensThread,
+                let row = questions.card.fleet.rows.first(where: { $0.threadID == threadID })
+            {
+                questions.selectRow(row)
+            }
             if sample != nil, arguments.contains("--autoplay") { questions.autoplay() }
         #endif
 

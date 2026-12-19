@@ -402,8 +402,8 @@ extension AccessLevel {
     fileprivate var detail: String {
         switch self {
         case .readOnly: "Alerts only. You answer every question in T3 Code"
-        case .partial: "Answers questions in threads up to the level you picked when you approved it"
-        case .full: "Answers questions in every thread"
+        case .partial: "Answers, messages and stops runs in threads up to the level you picked when you approved it"
+        case .full: "Answers, messages and stops runs in every thread"
         }
     }
 }

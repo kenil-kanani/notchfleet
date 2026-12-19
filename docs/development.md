@@ -34,7 +34,8 @@ open dist/NotchFleet.app --args --card paged
 | `finished`, `failed`, `limit` | A finished run you can reply to, a failed one, and one stopped by a usage limit |
 | `unsentreply` | A finished run whose reply can't be sent |
 | `queue` | An approval, a question, a guest message and a finished run, one after another |
-| `fleet` | The fleet view, with agents working, one waiting, one starting and one queued |
+| `fleet` | The fleet view, with agents working, one waiting, one starting and one queued, and two runs ready for review |
+| `thread` | A working thread opened from the fleet view, with its steps, a message field and Stop |
 
 Add `--autoplay` to step through a sample by itself.
 

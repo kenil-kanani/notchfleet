@@ -39,9 +39,9 @@ final class OnboardingModel {
         var detail: String {
             switch self {
             case .full:
-                "Answer questions on every thread. T3 Code starts new threads with Full access and only takes answers from apps at the thread's level or higher."
+                "Answer questions, send messages and stop runs on every thread. T3 Code starts new threads with Full access, and only takes these from apps at the thread's level or higher."
             case .supervised:
-                "Answer questions on Supervised threads. Questions on Full access threads open in T3 Code."
+                "Answer questions, send messages and stop runs on Supervised threads. Full access threads open in T3 Code for these."
             case .readOnly:
                 "Alerts only. Every answer happens in T3 Code."
             }

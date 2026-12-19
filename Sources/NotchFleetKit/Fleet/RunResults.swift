@@ -43,6 +43,16 @@ public struct EndedRuns: Hashable, Sendable {
         if runs.count > Self.limit { runs.removeFirst(runs.count - Self.limit) }
     }
 
+    /// Whether a thread's run waits for its card.
+    public func contains(threadID: String) -> Bool {
+        runs.contains { $0.threadID == threadID }
+    }
+
+    /// Drops a thread's run, for one you've already looked at.
+    public mutating func remove(threadID: String) {
+        runs.removeAll { $0.threadID == threadID }
+    }
+
     /// Takes the oldest run that's still news, and drops the ones that aren't.
     public mutating func next(at now: Date) -> EndedRun? {
         runs.removeAll { now.timeIntervalSince($0.endedAt) > Self.freshFor }

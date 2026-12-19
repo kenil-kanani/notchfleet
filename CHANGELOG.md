@@ -3,6 +3,34 @@
 Every release's notes. The section for a version is also what the GitHub release and the
 in-app update window show.
 
+## Unreleased
+
+### Added
+
+- **A thread up close.** Click a thread in the fleet view to open it in the notch: the
+  agent's latest message, its latest commands and file changes with their output and diffs,
+  and the files the run changed. It follows a working thread every few seconds.
+- **Message any thread.** The thread view has a field for your next message. On a run
+  that's under way, the message waits for the turn to end instead of steering it.
+- **Stop a run** from the thread view. Click **Stop** twice: the first click asks.
+- **Ready for review.** Runs that ended while you were away stay in the fleet view until you
+  open them, clear them, or their thread starts another run.
+
+### Changed
+
+- The fleet view groups threads under **Needs you**, **Working** and **Ready for review**,
+  and its top line says only what matters most, like **1 needs you**.
+- Clicking a thread that needs you brings its card back, even one put off with **Later**.
+  Clicking any other thread opens it up close. **Open in T3 Code** shows when you point at a
+  row.
+
+### Fixed
+
+- The sign-in screen said NotchFleet never messages agents, which stopped being true when
+  replies came in 0.3.0. It now says what NotchFleet does: it sends your answers and
+  messages, stops a run when you click **Stop**, never starts new threads and can't approve
+  anything.
+
 ## 0.3.0 - 2026-12-19
 
 ### Added
