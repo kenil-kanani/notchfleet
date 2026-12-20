@@ -10,7 +10,7 @@ let package = Package(
     ],
     dependencies: [
         // App updates, signed with EdDSA and served from GitHub Releases.
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0")
     ],
     targets: [
         // Logic with no UI: Peek's looks, notch geometry and what needs you. Fully tested.
